@@ -17,5 +17,3 @@ web-release/
 !webview/tsconfig.json
 !scripts/
 !BUILDING.md
-# the bridge source is copied in from ../agy_ide_bridge while packaging (scripts/package-target.mjs)
-bridge/
