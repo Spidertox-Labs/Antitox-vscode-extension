@@ -12,7 +12,7 @@
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/TvtxRqtPv)
 [![Telegram](https://img.shields.io/badge/Telegram-Updates-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/spidertoxlabs)
 
-[Website](https://antitox-code.pages.dev/) · [Install](#install) · [Features](docs/guide/features.md) · [Browser version](docs/guide/browser.md) · [Reference](docs/guide/reference.md) · [Privacy](docs/guide/privacy.md) · [Android app](https://github.com/spidertox/Antitox-Code)
+[Website](https://antitox-code.pages.dev/) · [Install](#install) · [Features](docs/guide/features.md) · [Browser version](docs/guide/browser.md) · [Reference](docs/guide/reference.md) · [Privacy](docs/guide/privacy.md) · [Android app](https://github.com/Spidertox-Labs/Antitox-Code)
 
 </div>
 
@@ -31,13 +31,13 @@ Search **AntiTox Code** *(or **Intelli**)* in the Extensions view, or install fr
 Requires **Node.js 20+**. Linux / macOS / Termux:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/spidertox/Antitox-vscode-extension/main/install-web.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Spidertox-Labs/Antitox-vscode-extension/main/install-web.sh | sh
 ```
 
 Windows (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/spidertox/Antitox-vscode-extension/main/install-web.ps1 | iex
+irm https://raw.githubusercontent.com/Spidertox-Labs/Antitox-vscode-extension/main/install-web.ps1 | iex
 ```
 
 More details: [docs/guide/browser.md](docs/guide/browser.md).
@@ -48,10 +48,10 @@ More details: [docs/guide/browser.md](docs/guide/browser.md).
 
 - **Standalone Browser Web Mode** — run the full workspace in any browser without VS Code (file explorer with Git colors, editor/create/edit, Git committer/push/pull, integrated terminals, Nerd Font support, multi-screen layout, Termux support).
 - **Teams** — AI team members with DMs, group chats, mailbox, tasks/reviews/reports, feedback/lessons/Undo, safety & "Needs you" checks, routines, and templates/import/export.
-- **Pets** — companion pets watching your chats, wired to [spidertox/Antitox-Code-pets](https://github.com/spidertox/Antitox-Code-pets) (`intelli-pet-index`).
+- **Pets** — companion pets watching your chats, wired to [Spidertox-Labs/Antitox-Code-pets](https://github.com/Spidertox-Labs/Antitox-Code-pets) (`intelli-pet-index`).
 - **Voice Call** — Antigravity voice call support.
 - **App Parity & Polish** — upgraded tool cards (pictures, file paths, line numbers, folding, diffs), inline sign-in from chat, Settings search, app text size, security review, Antigravity WebSocket hub switch, custom manager avatar, full-command approval safety check, Connect to PC & Claude subagent fixes, Browser MCP connect fix, and `chat_title` rendering truncation fix.
-- **Embedded Go Bridge** — synced with `spidertox/Antitox-Code/agy_ide_bridge` (self-contained inside `bridge/`).
+- **Embedded Go Bridge** — synced with `Spidertox-Labs/Antitox-Code/agy_ide_bridge` (self-contained inside `bridge/`).
 
 ---
 
@@ -59,13 +59,13 @@ More details: [docs/guide/browser.md](docs/guide/browser.md).
 
 | Project | Repository |
 | --- | --- |
-| **AntiTox Code (Android App)** | [spidertox/Antitox-Code](https://github.com/spidertox/Antitox-Code) |
+| **AntiTox Code (Android App)** | [Spidertox-Labs/Antitox-Code](https://github.com/Spidertox-Labs/Antitox-Code) |
 | **AntiTox Code Website** | [https://antitox-code.pages.dev/](https://antitox-code.pages.dev/) |
-| **Antitox Browser Bridge (Chrome Extension)** | [spidertox/Antitox-browser-extension](https://github.com/spidertox/Antitox-browser-extension) |
-| **AntiTox Code Plugins** | [spidertox/Antitox-Code-plugins](https://github.com/spidertox/Antitox-Code-plugins) |
-| **AntiTox Code Pets** | [spidertox/Antitox-Code-pets](https://github.com/spidertox/Antitox-Code-pets) |
-| **Antitox Languages** | [spidertox/Antitox-languages](https://github.com/spidertox/Antitox-languages) |
-| **Antitox Mini Apps** | [spidertox/Antitox-mini-apps](https://github.com/spidertox/Antitox-mini-apps) |
+| **Antitox Browser Bridge (Chrome Extension)** | [Spidertox-Labs/Antitox-browser-extension](https://github.com/Spidertox-Labs/Antitox-browser-extension) |
+| **AntiTox Code Plugins** | [Spidertox-Labs/Antitox-Code-plugins](https://github.com/Spidertox-Labs/Antitox-Code-plugins) |
+| **AntiTox Code Pets** | [Spidertox-Labs/Antitox-Code-pets](https://github.com/Spidertox-Labs/Antitox-Code-pets) |
+| **Antitox Languages** | [Spidertox-Labs/Antitox-languages](https://github.com/Spidertox-Labs/Antitox-languages) |
+| **Antitox Mini Apps** | [Spidertox-Labs/Antitox-mini-apps](https://github.com/Spidertox-Labs/Antitox-mini-apps) |
 
 ## Privacy & License
 

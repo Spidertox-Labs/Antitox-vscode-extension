@@ -10,7 +10,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
-export const UPDATE_REPO = process.env.INTELLI_WEB_REPO ?? 'spidertox/Antitox-vscode-extension';
+export const UPDATE_REPO = process.env.INTELLI_WEB_REPO ?? 'Spidertox-Labs/Antitox-vscode-extension';
 /** Exit code that asks the intelli command to switch to the downloaded version and start again. */
 export const RESTART_CODE = 75;
 const EVERY = 6 * 60 * 60 * 1000;

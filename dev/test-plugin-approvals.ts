@@ -159,7 +159,7 @@ async function main() {
   };
   const repos = service.repos as any;
   repos.repos = () => [{ owner: 'intelli', name: 'intelli_plugins', ref: '' }];
-  repos.listings.set('spidertox/Antitox-Code-plugins', listing);
+  repos.listings.set('Spidertox-Labs/Antitox-Code-plugins', listing);
   repos.refreshIfStale = () => undefined;
   (service as any).refreshReposIfStale = () => undefined;
   const store = await hooks.settings.page('plugins.store');

@@ -31,7 +31,7 @@ old Gemmy-only sim, switched in Settings → Appearance.
 3. Picture pets: pack manifest + sprite player (the browser draws sprite sheets directly, no baking), import from
    dsh-Go / Codex packs (host unzip via `src/core/plugins/zip.ts`), `pet_mcp` on the extension's MCP server at `/pet`
    + preset tile.
-4. Pet Store: the host reads the `spidertox/Antitox-Code-pets` index, commit-pinned with SHA-256 (same rule as community
+4. Pet Store: the host reads the `Spidertox-Labs/Antitox-Code-pets` index, commit-pinned with SHA-256 (same rule as community
    plugins, B below).
 5. Teams member faces use these pets (04).
 
@@ -94,14 +94,14 @@ faces once Teams exists.
 **App:** bridge `pkg/plugins/approvals.go` (a plugin in `~/extensions` runs only after its id + file hash were
 approved), `community.go` (`community-plugins.json`: items stay in their makers' repos, installed at a pinned commit
 with SHA-256), `repo.go` records one commit per install; `http.go`/`manager.go` gain `NeedsApproval`, `Commit`,
-`Upstream`; every install/update asks first; "Community · by @owner"; default repo moved to `spidertox/Antitox-Code-plugins`.
+`Upstream`; every install/update asks first; "Community · by @owner"; default repo moved to `Spidertox-Labs/Antitox-Code-plugins`.
 
 **VS Code:** fork lacks `approvals.go` and `community.go`; `repo.go`, `http.go`, `manager.go` differ; `agentskills.go`
 differs by ~478 lines (per-agent skill/MCP on-off); `src/core/plugins/repos.ts` still lists
-`spidertox/Antitox-Code-plugins`; no install consent dialog.
+`Spidertox-Labs/Antitox-Code-plugins`; no install consent dialog.
 
 **Port:** comes with the shared bridge (01); then host: `owner` / `upstream` on `RepoPlugin`, "Community · by @owner"
-label, consent dialog before install/update, default repo `spidertox/Antitox-Code-plugins`. Mini-app store: skip (VS Code has
+label, consent dialog before install/update, default repo `Spidertox-Labs/Antitox-Code-plugins`. Mini-app store: skip (VS Code has
 no mini apps). Effort S–M.
 
 ## E. Settings search

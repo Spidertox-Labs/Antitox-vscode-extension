@@ -8,7 +8,7 @@ import { compareVersions, type Plugin, type PluginRepo, type RepoListing, type R
 export const REPO_INDEX = 'intelli-plugins.json';
 
 const DEFAULT_REPOS: [string, string][] = [
-  ['spidertox/Antitox-Code-plugins', 'default_repo_added_spidertox_intelli'],
+  ['Spidertox-Labs/Antitox-Code-plugins', 'default_repo_added_spidertox_intelli'],
 ];
 const NAME = '[A-Za-z0-9_.-]+';
 

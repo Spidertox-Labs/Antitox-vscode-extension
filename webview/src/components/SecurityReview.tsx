@@ -13,7 +13,7 @@ import { Icon } from '../ui/primitives';
 import { S } from '../safety/texts';
 import '../styles/safety.css';
 
-const GUIDE_URL = 'https://github.com/spidertox/Antitox-Code/blob/standalone/docs/safety.md';
+const GUIDE_URL = 'https://github.com/Spidertox-Labs/Antitox-Code/blob/standalone/docs/safety.md';
 
 interface Question {
   topic: string;

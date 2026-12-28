@@ -1,6 +1,6 @@
 # Intelli in your browser (Intelli web) for Windows: install, or update to the newest version. Installs the `intelli` command.
 #
-#   irm https://raw.githubusercontent.com/spidertox/Antitox-vscode-extension/main/install-web.ps1 | iex
+#   irm https://raw.githubusercontent.com/Spidertox-Labs/Antitox-vscode-extension/main/install-web.ps1 | iex
 #
 # Then run `intelli` in a project folder and open the link it prints. Newer versions download by themselves and
 # start the next time it starts (intelli --auto-update off turns that off).
@@ -14,7 +14,7 @@ function Install-IntelliWeb {
   $ProgressPreference = 'SilentlyContinue'
   try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
 
-  $Repo = if ($env:INTELLI_WEB_REPO) { $env:INTELLI_WEB_REPO } else { 'spidertox/Antitox-vscode-extension' }
+  $Repo = if ($env:INTELLI_WEB_REPO) { $env:INTELLI_WEB_REPO } else { 'Spidertox-Labs/Antitox-vscode-extension' }
   $DefaultHome = Join-Path $HOME '.intelli-web'
   $AppHome = if ($env:INTELLI_WEB_HOME) { $env:INTELLI_WEB_HOME } else { $DefaultHome }
   $BinDir = Join-Path $AppHome 'bin'

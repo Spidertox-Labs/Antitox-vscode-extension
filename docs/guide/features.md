@@ -155,10 +155,10 @@ running on the agent and model you pick. Open it from the people button at the b
   *Register with Chrome*. Without the Web Store: open the extension folder there and *Load unpacked* it in
   `chrome://extensions`.
 - **Needed for:** the *Browser* MCP and plugins that use the browser (for example Google Flow). Everything else works
-  without it. The VSIX ships a copy; its source is the [Antitox Browser Bridge](https://github.com/spidertox/Antitox-browser-extension) repository.
+  without it. The VSIX ships a copy; its source is the [Antitox Browser Bridge](https://github.com/Spidertox-Labs/Antitox-browser-extension) repository.
 
 ## Connect phone: use these agents from your phone
-- **What the phone gets:** the [Intelli Android app](https://github.com/spidertox/Antitox-Code) shows the same chats as this sidebar, live, with every
+- **What the phone gets:** the [Intelli Android app](https://github.com/Spidertox-Labs/Antitox-Code) shows the same chats as this sidebar, live, with every
   agent, its subagents, images and files. A chat started on one side continues on the other.
 - **Files both ways:** the app's Files screen gets a *This phone* tab next to this PC's files, to copy and move files
   and folders between them.
@@ -180,7 +180,7 @@ running on the agent and model you pick. Open it from the people button at the b
     and restarts the bridge with a new token, ending a connection it has open.
   - On Windows, for an administrator account, adding the key asks for one admin (UAC) prompt: the key goes in
     `C:\ProgramData\ssh\administrators_authorized_keys`, as Windows' SSH server requires.
-- The protocol: [docs/connect-to-pc-protocol.md](https://github.com/spidertox/Antitox-Code/blob/master/docs/connect-to-pc-protocol.md) in the app's
+- The protocol: [docs/connect-to-pc-protocol.md](https://github.com/Spidertox-Labs/Antitox-Code/blob/master/docs/connect-to-pc-protocol.md) in the app's
   repository.
 
 ## Custom plugins

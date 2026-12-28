@@ -1,4 +1,4 @@
-// The Pet Store (port of the app's PetStore.kt): pets published in GitHub repositories (spidertox/Antitox-Code-pets built in,
+// The Pet Store (port of the app's PetStore.kt): pets published in GitHub repositories (Spidertox-Labs/Antitox-Code-pets built in,
 // plus any the user adds by link). Each repository has an index.json (tools/build.py in intelli_pets writes it, format
 // "intelli-pet-index") listing every pet with its store picture and its zip; downloads are pinned to the commit that
 // holds them and checked against their SHA-256, then go through the normal pack import. A pet shows Update when the
@@ -13,7 +13,7 @@ import { downloadFile } from '../archive';
 import type { ImportResult, PetPacks } from './packs';
 import { isObj, itemString, nanoName, optArr, optBool, optInt, optString, type J } from './util';
 
-export const DEFAULT_REPO = 'spidertox/Antitox-Code-pets';
+export const DEFAULT_REPO = 'Spidertox-Labs/Antitox-Code-pets';
 /** The built-in store's name before it moved to the intelli organization: pets installed then saved this one. */
 const INDEX_FORMAT = 'intelli-pet-index';
 const MAX_INDEX = 4 * 1024 * 1024;

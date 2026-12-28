@@ -16,7 +16,7 @@ import '../styles/pets.css';
 
 const ST = T.pets.store;
 const PK = T.pets.packs;
-const DEFAULT_REPO = 'spidertox/Antitox-Code-pets';
+const DEFAULT_REPO = 'Spidertox-Labs/Antitox-Code-pets';
 
 const TAB_ALL = 0;
 const TAB_INSTALLED = 1;

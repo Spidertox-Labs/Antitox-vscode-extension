@@ -1,7 +1,7 @@
 #!/bin/sh
 # Intelli in your browser (Intelli web): install, or update to the newest version. Installs the `intelli` command.
 #
-#   curl --connect-timeout 4 -fsSL https://raw.githubusercontent.com/spidertox/Antitox-vscode-extension/main/install-web.sh | sh
+#   curl --connect-timeout 4 -fsSL https://raw.githubusercontent.com/Spidertox-Labs/Antitox-vscode-extension/main/install-web.sh | sh
 #
 # Then run `intelli` in a project folder and open the link it prints. Newer versions download by themselves and
 # start the next time it starts (intelli --auto-update off turns that off).
@@ -11,7 +11,7 @@
 #           INTELLI_WEB_TARBALL (install this antitox-web-<os>-<arch>.tar.gz instead of downloading one).
 set -eu
 
-REPO="${INTELLI_WEB_REPO:-spidertox/Antitox-vscode-extension}"
+REPO="${INTELLI_WEB_REPO:-Spidertox-Labs/Antitox-vscode-extension}"
 APP_HOME="${INTELLI_WEB_HOME:-$HOME/.intelli-web}"
 BIN_DIR="${INTELLI_WEB_BIN:-$HOME/.local/bin}"
 WANT="${INTELLI_WEB_VERSION:-latest}"

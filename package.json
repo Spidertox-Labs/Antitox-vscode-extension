@@ -1,7 +1,7 @@
 {
   "name": "intelli-vscode-extension",
   "displayName": "AntiTox Code for VS Code",
-  "description": "One chat UI for Antigravity (agy), Claude Code, Codex and OpenCode \u2014 AntiTox Code (formerly Intelli) inside VS Code and the browser (https://github.com/spidertox/Antitox-Code).",
+  "description": "One chat UI for Antigravity (agy), Claude Code, Codex and OpenCode \u2014 AntiTox Code (formerly Intelli) inside VS Code and the browser (https://github.com/Spidertox-Labs/Antitox-Code).",
   "publisher": "spidertox",
   "version": "0.4.0",
   "license": "GPL-3.0",
@@ -233,10 +233,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/spidertox/Antitox-vscode-extension.git"
+    "url": "https://github.com/Spidertox-Labs/Antitox-vscode-extension.git"
   },
   "bugs": {
-    "url": "https://github.com/spidertox/Antitox-vscode-extension/issues"
+    "url": "https://github.com/Spidertox-Labs/Antitox-vscode-extension/issues"
   },
   "homepage": "https://antitox-code.pages.dev/",
   "devDependencies": {

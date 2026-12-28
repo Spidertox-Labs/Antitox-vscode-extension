@@ -1899,7 +1899,7 @@ function createMockPets(post: Post, setPref: (key: string, value: unknown) => vo
 
   // ---- the store
   const sources = [
-    { key: STORE_SRC, name: 'AntiTox Code Pets', page: 'https://github.com/spidertox/Antitox-Code-pets', builtIn: true },
+    { key: STORE_SRC, name: 'AntiTox Code Pets', page: 'https://github.com/Spidertox-Labs/Antitox-Code-pets', builtIn: true },
     { key: 'gh:friend/pixel-pals', name: 'friend/pixel-pals', page: 'https://github.com/friend/pixel-pals', builtIn: false },
   ];
   const progress = new Map<string, number>();
@@ -1934,7 +1934,7 @@ function createMockPets(post: Post, setPref: (key: string, value: unknown) => vo
         states: f?.states ?? [],
         previewUrl: f?.preview ?? '',
         size: 48_000,
-        link: `https://github.com/spidertox/Antitox-Code-pets/tree/main/pets/${id}`,
+        link: `https://github.com/Spidertox-Labs/Antitox-Code-pets/tree/main/pets/${id}`,
         state,
         progress: progress.has(key) ? progress.get(key)! : null,
         ...extra,
@@ -2128,4 +2128,4 @@ function createMockPets(post: Post, setPref: (key: string, value: unknown) => vo
   };
 }
 
-const STORE_SRC = 'spidertox/Antitox-Code-pets';
+const STORE_SRC = 'Spidertox-Labs/Antitox-Code-pets';

@@ -71,16 +71,16 @@ Intelli comes in three parts that link to each other:
 
 | Project | What it is | Repository |
 |---|---|---|
-| **Intelli** (Android app) | The coding agents, a Linux terminal, an editor and a browser on your phone. With **Connect to PC** it also uses the agents of a PC that runs AntiTox Code for VS Code. | [spidertox/Antitox-Code](https://github.com/spidertox/Antitox-Code) |
-| **AntiTox Code for PC** | The same agents and chat on your computer: a VS Code extension, or in your browser without VS Code. Its **Connect phone** lets the app on your phone use them. | [spidertox/Antitox-vscode-extension](https://github.com/spidertox/Antitox-vscode-extension) · install: [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=spidertox.intelli-vscode-extension), [Open VSX](https://open-vsx.org/extension/spidertox/intelli-vscode-extension) |
-| **Antitox Browser Bridge** (Chrome extension) | Lets agents in AntiTox Code for VS Code use your real Chrome. Not needed by the Android app, which has its own browser. | [spidertox/Antitox-browser-extension](https://github.com/spidertox/Antitox-browser-extension) · install: [Chrome Web Store](https://chromewebstore.google.com/detail/intelli-browser-bridge/kbdjcdlfeoijcchepbldpldeaeijgibi) (or *Load unpacked* from AntiTox Code for VS Code) |
+| **Intelli** (Android app) | The coding agents, a Linux terminal, an editor and a browser on your phone. With **Connect to PC** it also uses the agents of a PC that runs AntiTox Code for VS Code. | [Spidertox-Labs/Antitox-Code](https://github.com/Spidertox-Labs/Antitox-Code) |
+| **AntiTox Code for PC** | The same agents and chat on your computer: a VS Code extension, or in your browser without VS Code. Its **Connect phone** lets the app on your phone use them. | [Spidertox-Labs/Antitox-vscode-extension](https://github.com/Spidertox-Labs/Antitox-vscode-extension) · install: [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=spidertox.intelli-vscode-extension), [Open VSX](https://open-vsx.org/extension/spidertox/intelli-vscode-extension) |
+| **Antitox Browser Bridge** (Chrome extension) | Lets agents in AntiTox Code for VS Code use your real Chrome. Not needed by the Android app, which has its own browser. | [Spidertox-Labs/Antitox-browser-extension](https://github.com/Spidertox-Labs/Antitox-browser-extension) · install: [Chrome Web Store](https://chromewebstore.google.com/detail/intelli-browser-bridge/kbdjcdlfeoijcchepbldpldeaeijgibi) (or *Load unpacked* from AntiTox Code for VS Code) |
 
 ## Links
 
-- Intelli Android app: <https://github.com/spidertox/Antitox-Code>
-- This project's source and issues: <https://github.com/spidertox/Antitox-vscode-extension>
+- Intelli Android app: <https://github.com/Spidertox-Labs/Antitox-Code>
+- This project's source and issues: <https://github.com/Spidertox-Labs/Antitox-vscode-extension>
 - Install: [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=spidertox.intelli-vscode-extension) · [Open VSX](https://open-vsx.org/extension/spidertox/intelli-vscode-extension)
-- Antitox Browser Bridge (Chrome extension): <https://github.com/spidertox/Antitox-browser-extension>
+- Antitox Browser Bridge (Chrome extension): <https://github.com/Spidertox-Labs/Antitox-browser-extension>
 - For reviewers and contributors:
   - [ARCHITECTURE.md](../../ARCHITECTURE.md): how it works and where everything is.
   - [BUILDING.md](../../BUILDING.md): how to build and package it.

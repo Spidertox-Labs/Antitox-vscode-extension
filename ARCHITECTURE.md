@@ -7,7 +7,7 @@ This document is for **extension reviewers, security auditors and contributors**
 
 Build and packaging steps are in [BUILDING.md](BUILDING.md). User documentation is in [README.md](README.md).
 
-The extension is the VS Code version of the Intelli Android app (<https://github.com/spidertox/Antitox-Code>). Most
+The extension is the VS Code version of the Intelli Android app (<https://github.com/Spidertox-Labs/Antitox-Code>). Most
 host and UI code is a TypeScript / SolidJS port of the app's Kotlin code, and the comments often name the Kotlin file
 they port.
 
@@ -128,7 +128,7 @@ they port.
 - **Agent skills from GitHub** (*Skills* page of each agent, *Install a plugin from GitHub* for agy): the bridge
   downloads the repository the user typed from `api.github.com` / `raw.githubusercontent.com` (or
   `github.com/<owner>/<repo>/archive/<ref>.zip` as one archive), only when the user presses *Find skills*, *Add*, *Update* or *Install*.
-- **STEM & diagrams bundle**, only when the user presses *Download* on that page: `github.com/spidertox/Antitox-Code/releases/download/render-v1/intelli-render-bundle-v1.zip`
+- **STEM & diagrams bundle**, only when the user presses *Download* on that page: `github.com/Spidertox-Labs/Antitox-Code/releases/download/render-v1/intelli-render-bundle-v1.zip`
   (redirects to GitHub's release-asset host). Its size and SHA-256 are pinned; anything else is refused.
 - **EGM** (*Agents → EGM*), on *Install*, *Update*, *Check for update* and when that page opens (at most every
   5 minutes): `api.github.com/repos/google/elephant-goldfish-model/releases/latest` (or `…/commits/main`), the release's

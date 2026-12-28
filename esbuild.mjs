@@ -11,7 +11,7 @@ cpSync('proto', 'dist/proto', { recursive: true });
 // custom plugins: the app's Node plugin runtime (run as a child process) and the plugin SDK docs the developer MCP serves
 cpSync('src/core/plugins/runtime', 'dist/plugin-runtime', { recursive: true });
 cpSync('src/core/plugins/sdk', 'dist/plugin-sdk', { recursive: true });
-// the Intelli Chrome extension lives in its own repository next to this one (spidertox/Antitox-browser-extension); the
+// the Intelli Chrome extension lives in its own repository next to this one (Spidertox-Labs/Antitox-browser-extension); the
 // VSIX ships a copy (Settings → Browser copies it on to ~/.intelli/chrome-extension for "Load unpacked")
 const chromeSrc = resolve(process.env.INTELLI_CHROME_EXTENSION ?? '../intelli-chrome-extension');
 rmSync('dist/chrome-extension', { recursive: true, force: true });
