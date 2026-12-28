@@ -31,13 +31,13 @@ Search **AntiTox Code** *(or **Intelli**)* in the Extensions view, or install fr
 Requires **Node.js 20+**. Linux / macOS / Termux:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/spidertox/Antitox-Code-vscode-extension/main/install-web.sh | sh
+curl -fsSL https://raw.githubusercontent.com/spidertox/Antitox-vscode-extension/main/install-web.sh | sh
 ```
 
 Windows (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/spidertox/Antitox-Code-vscode-extension/main/install-web.ps1 | iex
+irm https://raw.githubusercontent.com/spidertox/Antitox-vscode-extension/main/install-web.ps1 | iex
 ```
 
 More details: [docs/guide/browser.md](docs/guide/browser.md).

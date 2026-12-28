@@ -233,10 +233,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/spidertox/Antitox-Code-vscode-extension.git"
+    "url": "https://github.com/spidertox/Antitox-vscode-extension.git"
   },
   "bugs": {
-    "url": "https://github.com/spidertox/Antitox-Code-vscode-extension/issues"
+    "url": "https://github.com/spidertox/Antitox-vscode-extension/issues"
   },
   "homepage": "https://antitox-code.pages.dev/",
   "devDependencies": {

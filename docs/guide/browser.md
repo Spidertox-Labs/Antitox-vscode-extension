@@ -34,7 +34,7 @@ system).
      or with [nvm](https://github.com/nvm-sh/nvm).
 2. **Install Intelli:**
    ```sh
-   curl --connect-timeout 4 -fsSL https://raw.githubusercontent.com/spidertox/Antitox-Code-vscode-extension/master/install-web.sh | sh
+   curl --connect-timeout 4 -fsSL https://raw.githubusercontent.com/spidertox/Antitox-vscode-extension/main/install-web.sh | sh
    ```
 3. **The `intelli` command** goes to `~/.local/bin`. If that folder is not on your PATH yet, the installer says so and
    prints the line to add for your shell, for example:
@@ -53,7 +53,7 @@ system).
 1. **Node.js 20 or newer:** `brew install node`, or the installer from [nodejs.org](https://nodejs.org/en/download).
 2. **Install Intelli** (Intel and Apple silicon):
    ```sh
-   curl --connect-timeout 4 -fsSL https://raw.githubusercontent.com/spidertox/Antitox-Code-vscode-extension/master/install-web.sh | sh
+   curl --connect-timeout 4 -fsSL https://raw.githubusercontent.com/spidertox/Antitox-vscode-extension/main/install-web.sh | sh
    ```
 3. **The `intelli` command** goes to `~/.local/bin`, which macOS does not put on the PATH by itself. Add it once (zsh,
    the default shell), then open a new terminal:
@@ -68,7 +68,7 @@ system).
    [nodejs.org](https://nodejs.org/en/download).
 2. **Install Intelli** in PowerShell:
    ```powershell
-   irm https://raw.githubusercontent.com/spidertox/Antitox-Code-vscode-extension/master/install-web.ps1 | iex
+   irm https://raw.githubusercontent.com/spidertox/Antitox-vscode-extension/main/install-web.ps1 | iex
    ```
 3. **The `intelli` command** goes to `%USERPROFILE%\.intelli-web\bin`, and the installer adds that folder to your PATH.
    Open a **new** terminal window so it sees it.
