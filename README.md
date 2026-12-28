@@ -172,7 +172,7 @@ There is no voice on the desktop; everything else works like the app.
 
 ### Custom plugins
 - **Compatible with the app:** Intelli plugins work here too. They are skills plus optional MCP tools.
-- **Install:** from a ZIP, or from GitHub repositories (the built-in repository `spidertox/Intelli-plugins` is included), with update checks.
+- **Install:** from a ZIP, or from GitHub repositories (the built-in repository `spidertox/AntiTox-Code-plugins` is included), with update checks.
 - **Use skills:** in any chat with `/plu:<plugin>:<skill>`. The popup browses plugins first, then that plugin's
   skills.
 - **Plugin tools:** they reach your agents as an MCP server.
