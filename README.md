@@ -6,13 +6,23 @@
 
 *Formerly Intelli for VS Code — use Antigravity, Claude Code, Codex and OpenCode in VS Code, or standalone in any browser without VS Code.*
 
-[![VS Code Marketplace](https://img.shields.io/visual-studio-marketplace/v/spidertox.intelli-vscode-extension?style=flat-square&label=VS%20Code&logo=visualstudiocode&logoColor=white)](https://marketplace.visualstudio.com/items?itemName=spidertox.intelli-vscode-extension)
-[![Open VSX](https://img.shields.io/open-vsx/v/spidertox/intelli-vscode-extension?style=flat-square&label=Open%20VSX)](https://open-vsx.org/extension/spidertox/intelli-vscode-extension)
-[![License](https://img.shields.io/badge/License-GPLv3-blue?style=flat-square)](LICENSE)
-[![Discord](https://img.shields.io/badge/Discord-Join-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/TvtxRqtPv)
-[![Telegram](https://img.shields.io/badge/Telegram-Updates-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/spidertoxlabs)
+[![Release](https://img.shields.io/github/v/release/Spidertox-Labs/Antitox-vscode-extension?style=flat-square&label=Release&color=B6FF3B&logo=github&logoColor=black)](https://github.com/Spidertox-Labs/Antitox-vscode-extension/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Spidertox-Labs/Antitox-vscode-extension/total?style=flat-square&label=Downloads&color=7C3AED&logo=github&logoColor=white)](https://github.com/Spidertox-Labs/Antitox-vscode-extension/releases)
+[![Browser Mode](https://img.shields.io/badge/Browser%20Mode-Node.js%2020%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)](#standalone-in-a-browser-no-vs-code-needed)
+[![Go bridge](https://img.shields.io/badge/Bridge-Go-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev)
+[![License](https://img.shields.io/badge/License-GPLv3-5B21B6?style=flat-square)](LICENSE)
+
+<br>
 
 [Website](https://antitox-code.pages.dev/) · [Install](#install) · [Features](docs/guide/features.md) · [Browser version](docs/guide/browser.md) · [Reference](docs/guide/reference.md) · [Privacy](docs/guide/privacy.md) · [Android app](https://github.com/Spidertox-Labs/Antitox-Code)
+
+<br>
+
+[![Download VSIX & Web](https://img.shields.io/badge/Download-VSIX%20%26%20Web-B6FF3B?style=for-the-badge&logo=github&logoColor=black)](https://github.com/Spidertox-Labs/Antitox-vscode-extension/releases/latest)
+[![Website](https://img.shields.io/badge/Antitox%20Code-Website-7C3AED?style=for-the-badge&logo=googlechrome&logoColor=white)](https://antitox-code.pages.dev/)
+[![Android App](https://img.shields.io/badge/Android%20App-Antitox%20Code-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Spidertox-Labs/Antitox-Code)
+[![Discord](https://img.shields.io/badge/Discord-Join%20Community-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/TvtxRqtPv)
+[![Telegram](https://img.shields.io/badge/Telegram-Announcements-2CA5E0?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/spidertoxlabs)
 
 </div>
 
