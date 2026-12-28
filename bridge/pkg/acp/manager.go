@@ -21,8 +21,9 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
+
+	"gemini-server/pkg/procgroup"
 )
 
 const (
@@ -339,7 +340,7 @@ func (m *Manager) buildCommand(ctx context.Context, prof AgentProfile) (*exec.Cm
 		dir = m.HomeDir
 	}
 	cmd.Dir = dir
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	procgroup.Setup(cmd)
 	cmd.Env = buildChildEnv(m.HomeDir, prof.Env, stripPreload, ldAudit)
 	return cmd, bin, nil
 }
@@ -610,11 +611,11 @@ func (m *Manager) stopProcess(p *profileProc) {
 	case <-time.After(1200 * time.Millisecond):
 	}
 	pgid := p.cmd.Process.Pid
-	_ = syscall.Kill(-pgid, syscall.SIGTERM)
+	procgroup.Terminate(pgid, false)
 	select {
 	case <-p.exited:
 	case <-time.After(2500 * time.Millisecond):
-		_ = syscall.Kill(-pgid, syscall.SIGKILL)
+		procgroup.Terminate(pgid, true)
 		<-p.exited
 	}
 }

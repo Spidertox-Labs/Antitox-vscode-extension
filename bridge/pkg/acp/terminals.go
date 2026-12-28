@@ -10,7 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
+
+	"gemini-server/pkg/procgroup"
 )
 
 const maxTerminalOutputBytes = 512 * 1024
@@ -149,7 +150,7 @@ func (h *TerminalHost) Create(command string, args []string, envVars map[string]
 		}
 	}
 	c.Env = env
-	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	procgroup.Setup(c)
 
 	h.mu.Lock()
 	h.counter++
@@ -245,7 +246,7 @@ func (h *TerminalHost) Kill(id string) error {
 		return fmt.Errorf("unknown terminal %q", id)
 	}
 	if e.cmd.Process != nil {
-		_ = syscall.Kill(-e.cmd.Process.Pid, syscall.SIGTERM)
+		procgroup.Terminate(e.cmd.Process.Pid, false)
 	}
 	return nil
 }
@@ -259,7 +260,7 @@ func (h *TerminalHost) Release(id string) {
 		select {
 		case <-e.done:
 		default:
-			_ = syscall.Kill(-e.cmd.Process.Pid, syscall.SIGKILL)
+			procgroup.Terminate(e.cmd.Process.Pid, true)
 		}
 	}
 }
