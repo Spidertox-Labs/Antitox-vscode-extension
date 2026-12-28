@@ -1,4 +1,4 @@
-// Intelli for VS Code: runs the app's plugin runtime (extension-host.mjs, unchanged) as a child process of the
+// AntiTox Code for VS Code: runs the app's plugin runtime (extension-host.mjs, unchanged) as a child process of the
 // extension host, controlled over the Node IPC channel instead of the app's HTTP management endpoints.
 //   fork(host-ipc.mjs, { execArgv: ['--experimental-vm-modules'], env: { INTELLI_PLUGIN_HOST: JSON config } })
 // Parent → child: {kind:'call', id, op, args}            → child answers {kind:'ret', id, result | error}

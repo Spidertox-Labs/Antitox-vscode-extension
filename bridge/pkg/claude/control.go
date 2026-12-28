@@ -42,9 +42,9 @@ func (m *Manager) startControlProc(cwd string) (*controlProc, error) {
 	}
 	cmd := exec.Command(bin, "--output-format", "stream-json", "--verbose", "--input-format", "stream-json",
 		"--no-session-persistence", "--setting-sources=user,project,local")
+	procgroup.HideConsole(cmd)
 	cmd.Dir = cwd
 	cmd.Env = os.Environ()
-	procgroup.HideConsole(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

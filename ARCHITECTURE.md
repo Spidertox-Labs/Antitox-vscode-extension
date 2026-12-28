@@ -1,4 +1,4 @@
-# Intelli for VS Code: architecture and source guide
+# AntiTox Code for VS Code: architecture and source guide
 
 This document is for **extension reviewers, security auditors and contributors**. It explains:
 - what the extension runs, and which ports and sockets it opens;
@@ -7,7 +7,7 @@ This document is for **extension reviewers, security auditors and contributors**
 
 Build and packaging steps are in [BUILDING.md](BUILDING.md). User documentation is in [README.md](README.md).
 
-The extension is the VS Code version of the Intelli Android app (<https://github.com/spidertox/Intelli>). Most
+The extension is the VS Code version of the Intelli Android app (<https://github.com/spidertox/Antitox-Code>). Most
 host and UI code is a TypeScript / SolidJS port of the app's Kotlin code, and the comments often name the Kotlin file
 they port.
 
@@ -84,7 +84,7 @@ they port.
 | `shared/` | The contract between host and UI: `model.ts` mirrors the app's `Models.kt`, `protocol.ts` lists every message. |
 | `webview/` | The UI: a SolidJS port of the app's Jetpack Compose UI. `webview/src/dev/mock.ts` is a fake host for UI work (`?mock`). |
 | `proto/` | The Antigravity hub's `LanguageServerService.proto`, loaded at runtime with protobufjs. |
-| `bridge/` | The Go bridge, a fork of the Intelli app's IDE bridge. One static binary (`CGO_ENABLED=0`). |
+| `../agy_ide_bridge/` | The Go bridge: the Intelli app's own IDE bridge, one source for the phone, servers and VS Code (VS Code runs it with `--no-agy-patch --agy-data-dir …`). One static binary (`CGO_ENABLED=0`). Its source is copied into the VSIX as `bridge/` when packaging. |
 | `bin/` | The prebuilt bridge binaries, one per platform, built from `bridge/` (see section 9). |
 | `dist/chrome-extension/` (in the VSIX) | The Intelli Chrome extension (Manifest V3, plain JavaScript, no build step). Its source is its own repository, `intelli-chrome-extension`, next to this one; `esbuild.mjs` copies it into `dist/` and the VSIX ships it, so reviewers can read it there. |
 | `media/` | Icons. |
@@ -128,7 +128,7 @@ they port.
 - **Agent skills from GitHub** (*Skills* page of each agent, *Install a plugin from GitHub* for agy): the bridge
   downloads the repository the user typed from `api.github.com` / `raw.githubusercontent.com` (or
   `github.com/<owner>/<repo>/archive/<ref>.zip` as one archive), only when the user presses *Find skills*, *Add*, *Update* or *Install*.
-- **STEM & diagrams bundle**, only when the user presses *Download* on that page: `github.com/spidertox/Intelli/releases/download/render-v1/intelli-render-bundle-v1.zip`
+- **STEM & diagrams bundle**, only when the user presses *Download* on that page: `github.com/spidertox/Antitox-Code/releases/download/render-v1/intelli-render-bundle-v1.zip`
   (redirects to GitHub's release-asset host). Its size and SHA-256 are pinned; anything else is refused.
 - **EGM** (*Agents → EGM*), on *Install*, *Update*, *Check for update* and when that page opens (at most every
   5 minutes): `api.github.com/repos/google/elephant-goldfish-model/releases/latest` (or `…/commits/main`), the release's
@@ -241,12 +241,15 @@ Build-only: `esbuild`, `vite`, `vite-plugin-solid`, `typescript`, `@vscode/vsce`
 
 ## 9. Verifying the bundled binaries
 
-The bridge binaries in `bin/` are built from `bridge/` with:
+The bridge binaries in `bin/` are built from the Intelli app's `agy_ide_bridge/` (next to this folder in the app
+repo; `INTELLI_BRIDGE_SRC` points elsewhere) with:
 
 ```sh
-cd bridge
-CGO_ENABLED=0 GOOS=<os> GOARCH=<arch> go build -trimpath -ldflags='-s -w' -o ../bin/intelli-bridge-<platform>-<arch>[.exe] .
+cd ../agy_ide_bridge
+CGO_ENABLED=0 GOOS=<os> GOARCH=<arch> go build -trimpath -ldflags='-s -w' -o ../intelli-vscode/bin/intelli-bridge-<platform>-<arch>[.exe] .
 ```
+
+The VSIX carries the same source as `bridge/` (copied in by `scripts/package-target.mjs`).
 
 (`npm run build:bridge` does this for every target.) With the same source and Go toolchain the build is
 reproducible: two builds of the same tree produce byte-identical binaries, so a reviewer can rebuild and compare

@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"gemini-server/pkg/procgroup"
-
 	"github.com/gorilla/websocket"
+
+	"gemini-server/pkg/procgroup"
 )
 
 const voiceEndpoint = "wss://api.anthropic.com/api/ws/speech_to_text/voice_stream"
@@ -59,11 +59,7 @@ func keychainCredentials() ([]byte, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "security", "find-generic-password", "-s", "Claude Code-credentials", "-w")
 	procgroup.HideConsole(cmd)
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
+	return cmd.Output()
 }
 
 // serveVoiceWS relays one dictation session: binary PCM frames (16 kHz, mono, s16le) from the app go to

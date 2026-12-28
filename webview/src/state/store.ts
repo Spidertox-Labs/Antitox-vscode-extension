@@ -1,7 +1,7 @@
 // The view's whole state: one Solid store fed by host messages (protocol.ts). Messages live in their own keyed store
 // and are merged with reconcile(), so a streaming patch only touches the fields that changed: one message re-renders,
 // the rest of the chat does not.
-import { batch, createSignal } from 'solid-js';
+import { batch, createEffect, createRoot, createSignal } from 'solid-js';
 import { createStore, produce, reconcile } from 'solid-js/store';
 import type {
   AgentKind,
@@ -9,7 +9,6 @@ import type {
   ChatAttachment,
   ChatMessage,
   Conversation,
-  CrewChatTag,
   QueuedMessage,
 } from '@shared/model';
 import type {
@@ -29,8 +28,12 @@ import type {
   SlashCommandView,
   ViewToHost,
   WorkspaceFolder,
+  AttentionChatView,
+  PetStoreView,
 } from '@shared/protocol';
-import { host } from '../host';
+import { host, isVsCode } from '../host';
+import { embedded } from '../web/state';
+import { receivePackFiles, setPetPacks } from '../pets/pack/packs';
 import { patchUiPrefs, setThemeSurface, setUiPrefsSignal, uiPrefs } from '../theme';
 import { jarvisDraft, setJarvisDraft } from './jarvis';
 import { fileLinkToPath } from '../util/paths';
@@ -60,8 +63,8 @@ export interface ChatState {
   pending: ChatMessage[];
   /** Bumped when the user sends: the feed jumps to the end. */
   sentTick: number;
-  /** Crew: this (new, empty) chat is a bot's DM; its first message starts the DM (an opened DM has conversation.crew). */
-  crew: CrewChatTag | null;
+  /** Teams: this new, empty chat is a member's (its first message starts the member's DM; an opened DM has conversation.teamMember). */
+  teamMember: string | null;
 }
 
 export interface Toast {
@@ -116,7 +119,7 @@ function emptyChat(conversationId: string | null, agent: AgentKind): ChatState {
     readOnly: null,
     pending: [],
     sentTick: 0,
-    crew: null,
+    teamMember: null,
   };
 }
 
@@ -180,6 +183,22 @@ export const [focusTick, setFocusTick] = createSignal(0);
 /** The last chip details card from the host (the controls strip shows it anchored to its chip). */
 export const [chipDetails, setChipDetails] = createSignal<ChipDetailsView | null>(null, { equals: false });
 
+/** What every chat needs the user for (the host's attention feed): the pet's badge, reactions and glance. */
+export const [attentionChats, setAttentionChats] = createSignal<AttentionChatView[]>([]);
+
+/** pet_play: a state, reaction, move or animation for the floating pet to show (each message a new value). */
+export const [petPlayCmd, setPetPlayCmd] = createSignal<{ what: string; ms: number } | null>(null, { equals: false });
+/** The Pet Store page's lists (the last the host sent). */
+export const [petStoreView, setPetStoreView] = createSignal<PetStoreView | null>(null);
+/** Store pictures the host downloaded (previewUrl → data URL; null = none to be had). See PetStorePage's StorePicture. */
+export const [petStorePictures, setPetStorePictures] = createSignal<Record<string, string | null>>({});
+/** pet_create wants an SVG frame drawn (Pet.tsx answers petRasterized). */
+export const [petRasterizeReq, setPetRasterizeReq] = createSignal<{ reqId: string; svg: string; width: number; height: number } | null>(null, {
+  equals: false,
+});
+/** The answer to Import: the pack it made, or null (cancelled or failed); each answer a new value. */
+export const [petImported, setPetImported] = createSignal<{ id: string | null } | null>(null, { equals: false });
+
 export const send = (msg: ViewToHost) => host.send(msg);
 
 function persistUi() {
@@ -206,6 +225,9 @@ export function showToast(message: string, level: Toast['level'] = 'info') {
   setTimeout(() => setState('toasts', (t) => t.filter((x) => x.id !== id)), level === 'error' ? 5000 : 3000);
 }
 
+/** When the open chat's current reply began (prompts waiting since before it are dropped when it ends). */
+let streamStartedAt = 0;
+
 function applyChat(conversationId: string | null, patch: ChatPatch) {
   if (!patch.reset && conversationId !== state.chat.conversationId) return;
   batch(() => {
@@ -214,10 +236,9 @@ function applyChat(conversationId: string | null, patch: ChatPatch) {
       const sentTick = state.chat.sentTick;
       // a reset for the chat this view just created keeps its unconfirmed prompt until the host lists it
       const pending = conversationId && conversationId === state.chat.conversationId ? state.chat.pending : [];
-      // a bot's new DM stays one through the host's reset of the same (empty or just started) chat
-      const crew = conversationId === state.chat.conversationId ? state.chat.crew : null;
-      // (with the bot's model in the model pill)
-      setState('chat', { ...emptyChat(conversationId, agent), sentTick, pending, crew, modelId: crew ? state.chat.modelId : null });
+      // (and stays the member's new chat it was linked to; an empty new chat's reset has no id on either side)
+      const teamMember = conversationId === state.chat.conversationId ? state.chat.teamMember : null;
+      setState('chat', { ...emptyChat(conversationId, agent), sentTick, pending, teamMember });
       setMessages(reconcile({}));
     }
     if (patch.upserts?.length) {
@@ -255,7 +276,17 @@ function applyChat(conversationId: string | null, patch: ChatPatch) {
     }
     if (patch.conversation !== undefined) setState('chat', 'conversation', patch.conversation ? reconcile(patch.conversation) : null);
     if (patch.agent) setState('chat', 'agent', patch.agent);
-    if (patch.isStreaming !== undefined) setState('chat', 'isStreaming', patch.isStreaming);
+    if (patch.isStreaming !== undefined) {
+      const was = state.chat.isStreaming;
+      if (patch.isStreaming && !was) streamStartedAt = Date.now();
+      // a reply ended and a prompt sent from here before it began is still not listed: the host never lists it (a
+      // command it ran itself, e.g. Codex's /compact or /review); left there it keeps the chat looking busy
+      if (!patch.isStreaming && was && state.chat.pending.length) {
+        const started = streamStartedAt;
+        setState('chat', 'pending', (p) => p.filter((m) => m.createdAt >= started));
+      }
+      setState('chat', 'isStreaming', patch.isStreaming);
+    }
     if (patch.isLoading !== undefined) setState('chat', 'isLoading', patch.isLoading);
     if (patch.error !== undefined) setState('chat', 'error', patch.error);
     if (patch.queued) setState('chat', 'queued', reconcile(patch.queued));
@@ -380,12 +411,111 @@ function onHostMessage(msg: HostToView) {
     case 'chipDetails':
       setChipDetails(msg.details);
       break;
+    case 'attention':
+      setAttentionChats(msg.chats);
+      break;
+    case 'petPacks':
+      setPetPacks(msg.packs);
+      break;
+    case 'petPackFiles':
+      void receivePackFiles(msg);
+      break;
+    case 'petPlay':
+      setPetPlayCmd({ what: msg.what, ms: msg.ms });
+      break;
+    case 'petStore':
+      setPetStoreView(msg.store);
+      break;
+    case 'petStorePicture':
+      setPetStorePictures((m) => ({ ...m, [msg.previewUrl]: msg.dataUrl }));
+      break;
+    case 'petRasterize':
+      setPetRasterizeReq({ reqId: msg.reqId, svg: msg.svg, width: msg.width, height: msg.height });
+      break;
+    case 'petImported':
+      setPetImported({ id: msg.id });
+      break;
   }
+}
+
+// ---- the browser version: the open chat comes back after a page reload (VS Code keeps its own view state)
+
+const OPEN_CHAT = 'intelli-web-open-chat';
+interface OpenChat {
+  id: string | null;
+  agent: AgentKind;
+}
+/** This tab's chat before the reload (sessionStorage: per tab), else the last chat opened in any tab (a new tab). */
+function savedOpenChat(): OpenChat | null {
+  if (isVsCode) return null;
+  // a chat tab of the main page: the chat its address names ("#chat=<id>&agent=…", "#new&agent=…")
+  if (embedded) {
+    const h = new URLSearchParams(location.hash.slice(1));
+    const agent = (h.get('agent') as AgentKind | null) ?? state.defaultAgent;
+    return { id: h.get('chat'), agent };
+  }
+  try {
+    const raw = sessionStorage.getItem(OPEN_CHAT) ?? localStorage.getItem(OPEN_CHAT);
+    const v = raw ? (JSON.parse(raw) as OpenChat) : null;
+    return v && (v.id === null || typeof v.id === 'string') ? v : null;
+  } catch {
+    return null;
+  }
+}
+let restoredChatId: string | null = null;
+function rememberOpenChat() {
+  // (a chat tab shares the main tab's sessionStorage: it never writes there)
+  if (isVsCode || embedded) return;
+  createRoot(() =>
+    createEffect(() => {
+      const v: OpenChat = { id: state.chat.conversationId, agent: state.chat.agent };
+      if (!state.initialized) return;
+      try {
+        sessionStorage.setItem(OPEN_CHAT, JSON.stringify(v));
+        // a new chat with nothing in it yet is not worth opening in another tab
+        if (v.id) localStorage.setItem(OPEN_CHAT, JSON.stringify(v));
+      } catch {
+        /* private mode */
+      }
+    }),
+  );
+  // the chat it opened was deleted meanwhile: a new chat instead of an empty, failing one
+  createRoot(() =>
+    createEffect(() => {
+      const id = restoredChatId;
+      // (the list can come before the host shows the restored chat: wait for that too)
+      if (!id || !state.conversationsLoaded || !state.chat.conversationId) return;
+      // moved on, or it is there: nothing to do
+      if (state.chat.conversationId !== id || state.conversations.some((c) => c.id === id)) {
+        restoredChatId = null;
+        return;
+      }
+      // not listed (deleted, or its agent turned off): a moment for late lists, then a new chat unless it shows something
+      const gone = () => state.chat.conversationId === id && !state.conversations.some((c) => c.id === id) && (!!state.chat.error || !state.chat.order.length);
+      if (state.chat.error) {
+        restoredChatId = null;
+        newChat();
+      } else
+        setTimeout(() => {
+          if (restoredChatId !== id) return;
+          restoredChatId = null;
+          if (gone()) newChat();
+        }, 4000);
+    }),
+  );
 }
 
 export function startHost() {
   host.onMessage(onHostMessage);
-  host.send({ type: 'ready' });
+  // (the browser version: the chat this tab showed before a reload)
+  const open = savedOpenChat();
+  restoredChatId = open?.id ?? null;
+  host.send(open?.id ? { type: 'ready', conversationId: open.id, agent: open.agent } : { type: 'ready' });
+  // a new chat in a chat tab: with the agent the main page had
+  if (embedded && !open?.id && open?.agent) newChat(open.agent);
+  rememberOpenChat();
+  // the browser version's socket came back: the new view on the server shows the open chat again
+  host.onReconnect(() => host.send({ type: 'ready', conversationId: state.chat.conversationId, agent: state.chat.agent }));
 }
 
 // ------------------------------------------------------------------------------------------------ view → host
@@ -401,14 +531,22 @@ export function requestModels(agent: AgentKind, force = false) {
 /** Chats left by following a chat link (ChatScreen's conversationBackStack): the top bar shows a back arrow. */
 export const [chatBackStack, setChatBackStack] = createSignal<string[]>([]);
 
-/** A `conversation://` link in a message: remember where we were, then open it. */
-export function openLinkedConversation(id: string) {
+/** Called with the chat being left for a linked one (App keeps its open cards to restore on the way back). */
+let onLeaveForLink: ((chatId: string) => void) | null = null;
+export const setLeaveForLinkHook = (f: (chatId: string) => void) => (onLeaveForLink = f);
+
+/**
+ * A `conversation://` link in a message, or a subagent card's chat ([anyId]: also one the chat list doesn't show, an
+ * OpenCode child session): remember where we were, then open it.
+ */
+export function openLinkedConversation(id: string, anyId = false) {
   if (id === state.chat.conversationId) return;
-  if (state.conversationsLoaded && !state.conversations.some((c) => c.id === id)) {
+  if (!anyId && state.conversationsLoaded && !state.conversations.some((c) => c.id === id)) {
     showToast("This conversation doesn't exist", 'warning');
     return;
   }
   const cur = state.chat.conversationId;
+  if (cur) onLeaveForLink?.(cur);
   openConversation(id, true);
   if (cur) setChatBackStack((s) => [...s, cur]);
 }
@@ -422,7 +560,11 @@ export function goBackConversation() {
   openConversation(prev, true);
 }
 
+/** The input box fills the chat (ChatScreen.kt inputExpanded); another chat closes it. */
+export const [inputExpanded, setInputExpanded] = createSignal(false);
+
 export function openConversation(id: string, keepBackStack = false) {
+  setInputExpanded(false);
   if (!keepBackStack) setChatBackStack([]);
   setJarvisDraft(null);
   if (id === state.chat.conversationId) return;
@@ -436,6 +578,7 @@ export function openConversation(id: string, keepBackStack = false) {
 }
 
 export function newChat(agent?: AgentKind) {
+  setInputExpanded(false);
   setChatBackStack([]);
   const a = agent ?? state.chat.agent ?? state.defaultAgent;
   batch(() => {
@@ -446,11 +589,17 @@ export function newChat(agent?: AgentKind) {
   send({ type: 'openConversation', id: null, agent: a });
 }
 
+/** Teams: a new chat with a member (Message, a face in an empty chat): its first message starts the member's DM. */
+export function startMemberChat(memberId: string, agent: AgentKind) {
+  newChat(agent);
+  setState('chat', 'teamMember', memberId);
+}
+
 /** The agent picker on the empty screen. */
 export function pickAgent(agent: AgentKind) {
   if (state.chat.conversationId && state.chat.order.length) return;
-  // a bot's new DM runs on the bot's agent: another agent makes it a normal chat
-  if (state.chat.crew && agent !== state.chat.agent) setState('chat', 'crew', null);
+  // a member's new chat runs on the member's agent: another agent makes it a normal chat again
+  if (state.chat.teamMember && agent !== state.chat.agent) setState('chat', 'teamMember', null);
   setState('chat', 'agent', agent);
   requestModels(agent);
   send({ type: 'openConversation', id: null, agent });
@@ -512,8 +661,7 @@ export function sendMessage(text: string, attachments: ChatAttachment[]) {
     modelId: currentModelId(agent),
     workspaceUri: chatWorkspaceUri() ?? newChatProjectUri(),
     ...(jarvisFirst ? { jarvis: true } : {}),
-    // a bot's new DM: its first message names the crew thread it starts
-    ...(isNew && state.chat.crew ? { crewThread: state.chat.crew.threadId } : {}),
+    ...(isNew && state.chat.teamMember ? { teamMember: state.chat.teamMember } : {}),
   });
   if (jarvisFirst) setJarvisDraft(null);
 }
@@ -531,7 +679,25 @@ export function chatWorkspaceUri(): string | null {
  * The folder the next new chat runs in: the one picked in the project picker (shared pref `lastProject`; '' = no
  * folder), else the first folder open in VS Code.
  */
+/**
+ * A chat tab of the browser version (embedded) keeps its own new-chat folder: picking one there must not move the main
+ * page's new chat (the shared lastProject). It starts as the shared one; undefined: not picked here yet.
+ */
+const [ownNewChatProject, setOwnNewChatProject] = createSignal<string | null | undefined>(undefined);
+// (a chat tab: the shared folder as it was when the tab opened, from then on its own)
+if (embedded)
+  createRoot(() =>
+    createEffect(() => {
+      const prefs = uiPrefs();
+      if (ownNewChatProject() !== undefined || !prefs) return;
+      const last = prefs.lastProject;
+      setOwnNewChatProject(typeof last === 'string' ? last || null : state.workspaceUri);
+    }),
+  );
+
 export function newChatProjectUri(): string | null {
+  const own = ownNewChatProject();
+  if (own !== undefined) return own;
   const last = uiPrefs()?.lastProject;
   if (typeof last === 'string') return last || null;
   return state.workspaceUri;
@@ -550,6 +716,10 @@ export function pickFolder(cb: (p: ProjectView | null) => void) {
 }
 
 export function chooseProject(uri: string | null) {
+  if (embedded) {
+    setOwnNewChatProject(uri);
+    return;
+  }
   patchUiPrefs({ lastProject: uri ?? '' });
   send({ type: 'setUiPref', key: 'lastProject', value: uri ?? '' });
 }
@@ -606,7 +776,7 @@ export function pickAttachments(cb: (a: ChatAttachment[]) => void) {
  * An address the chat can frame / play, from the host's local preview server: an Interactive App's HTML, an app's
  * .html file, a local video or a YouTube id. Rejects with the reason when it cannot be served.
  */
-export function mediaUrl(kind: 'html' | 'htmlFile' | 'file' | 'player' | 'youtube', value: string, start?: number): Promise<string> {
+export function mediaUrl(kind: 'html' | 'site' | 'htmlFile' | 'file' | 'player' | 'youtube', value: string, start?: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const reqId = uuid();
     listeners.media.set(reqId, (r) => (r.url ? resolve(r.url) : reject(new Error(r.error || 'Cannot show it here'))));

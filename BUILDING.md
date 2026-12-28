@@ -1,4 +1,4 @@
-# Building Intelli for VS Code
+# Building AntiTox Code for VS Code
 
 This document is for reviewers and contributors. It explains how the native Go bridge binary is produced and how the per-platform VSIX packages are built.
 
@@ -35,7 +35,8 @@ The bridge is a fork of the Intelli app's IDE bridge. It is a single static Go b
 ```sh
 npm install
 
-# 1. Build the Go bridge for all 64-bit platforms:
+# 1. Build the Go bridge for all 64-bit platforms (from the Intelli app's agy_ide_bridge, next to this folder;
+#    INTELLI_BRIDGE_SRC=<path> to use another checkout):
 npm run build:bridge
 
 # 2. Build the extension host + webview:
@@ -143,8 +144,8 @@ google-chrome --pack-extension="$PWD/../intelli-chrome-extension" --pack-extensi
 
 ## Related projects
 
-- This extension is the VS Code port of the **Intelli Android app**: https://github.com/spidertox/Intelli
-- Extension repository: https://github.com/spidertox/Intelli-vscode-extension
+- This extension is the VS Code port of the **Intelli Android app**: https://github.com/spidertox/Antitox-Code
+- Extension repository: https://github.com/spidertox/Antitox-Code-vscode-extension
 
 Both share the same Go bridge protocol, chat UI and agent backends (agy, Claude Code, Codex, OpenCode); this project
 just hosts them inside VS Code instead of on a phone.

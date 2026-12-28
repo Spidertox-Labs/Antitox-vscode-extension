@@ -9,14 +9,14 @@ import { setArtifactsOpen } from './Artifacts';
 import { attKind, openAttachment, SelectionChip, useImageSrc } from './Attachments';
 import { ContextCompactedBanner, SummarizingCard } from './ContextCards';
 import { openTokenDetails } from './TokenDetails';
-import { FullPromptDialog } from './FullPrompt';
+import { FullPromptDialog, fullPromptOf } from './FullPrompt';
 import { EditRestoreLink, RestorePointButton, RestorePointChip } from './Checkpoints';
 import { checkpointOf } from '../state/checkpoints';
 import { stripMemoryBlocks } from '../state/memory';
 import { Collapse, Dialog, Icon, IconButton } from '../ui/primitives';
-import { compactTokens, formatDuration, shortModelName } from '../util/format';
+import { compactTokens, formatCost, formatDuration, shortModelName } from '../util/format';
 import { copyText, send, state } from '../state/store';
-import { groupAgentSteps, groupStepsMin, showMessageStats, themeMode } from '../theme';
+import { groupAgentSteps, groupStepsMin, showMessageStats, showReplyCost, themeMode } from '../theme';
 import { findRuns, isRunOpen, keepsCard, toggleRun, type Step, type StepRun } from '../state/stepGroups';
 import { StepGroupPill } from './StepGroupPill';
 import { findPathMentions, shortName } from '../util/mentions';
@@ -42,6 +42,8 @@ export function UserBubble(props: { msg: ChatMessage }) {
   const [confirmEdit, setConfirmEdit] = createSignal(false);
   // the prompt as it was sent, hidden parts included (for debugging)
   const [fullPrompt, setFullPrompt] = createSignal(false);
+  // how many hidden blocks Intelli added to this prompt (memory, app context, an expanded command)
+  const contextBlocks = createMemo(() => (fullPromptOf(props.msg).match(/<intelli-expansion\b/g) ?? []).length);
   const [restoreFiles, setRestoreFiles] = createSignal(false);
   const agent = () => state.chat.agent;
   const canRestore = () => agent() === 'CLAUDE' || agent() === 'OPENCODE';
@@ -175,13 +177,27 @@ export function UserBubble(props: { msg: ChatMessage }) {
           <IconButton
             icon="visibility"
             iconSize={15}
-            color="color-mix(in srgb, var(--on-surface) 50%, transparent)"
+            // coloured when Intelli added context to this prompt
+            color={contextBlocks() ? 'var(--claude)' : 'color-mix(in srgb, var(--on-surface) 50%, transparent)'}
             title="View full prompt"
             onClick={() => {
               setFullPrompt(true);
               setActions(false);
             }}
           />
+          {/* "+2 context": the hidden blocks sent along (the eye shows them) */}
+          <Show when={contextBlocks() > 0}>
+            <button
+              class="context-sent"
+              title="View full prompt"
+              onClick={() => {
+                setFullPrompt(true);
+                setActions(false);
+              }}
+            >
+              +{contextBlocks()} context
+            </button>
+          </Show>
           <Show when={!props.msg.id.startsWith('local-')}>
             <IconButton
               icon="edit_o"
@@ -416,7 +432,7 @@ export function TokenPill(props: { usage: TokenUsage }) {
         background: `color-mix(in srgb, var(--surface-variant) ${dark() ? 45 : 70}%, transparent)`,
         'border-color': `color-mix(in srgb, var(--on-surface) ${dark() ? 12 : 18}%, transparent)`,
       }}
-      title={u().costUsd != null ? `$${u().costUsd!.toFixed(4)}` : undefined}
+      title={u().costUsd != null ? formatCost(u().costUsd!) : undefined}
     >
       <span style={{ color: 'var(--info)' }}>📥 {compactTokens(u().promptTokens)}</span>
       <span style={{ color: 'var(--success)' }}>📤 {compactTokens(u().outputTokens)}</span>
@@ -431,6 +447,10 @@ export function TokenPill(props: { usage: TokenUsage }) {
       <Show when={u().model}>
         <span class="muted model">{shortModelName(u().model!)}</span>
       </Show>
+      {/* Settings → Appearance → Show cost */}
+      <Show when={showReplyCost() && (u().costUsd ?? 0) > 0}>
+        <span style={{ color: 'var(--accent-teal)', 'font-weight': 700 }}>{formatCost(u().costUsd!)}</span>
+      </Show>
       <Show when={u().isEstimated}>
         <span class="est">(est.)</span>
       </Show>
@@ -443,6 +463,7 @@ export function TokenPill(props: { usage: TokenUsage }) {
 /** ActiveContextSummaryCard (compact: header, expandable text). */
 export function SummaryCard(props: { msg: ChatMessage }) {
   const [open, setOpen] = createSignal(false);
+  const [copied, setCopied] = createSignal(false);
   // the summary being written: the app's LiveSummarizingCard (model, and the prompt waiting behind it)
   return (
     <Show
@@ -462,8 +483,27 @@ export function SummaryCard(props: { msg: ChatMessage }) {
           <span class="summary-title">
             Context Memory <span class="summary-badge">{props.msg.isStreaming ? 'Summarizing…' : 'Active Summary'}</span>
           </span>
-          <span class="summary-sub">{open() ? 'Tap to collapse' : 'Older turns compressed • Tap to view'}</span>
+          {/* an Antigravity checkpoint's caption ("#2 · 5 steps summarized") while closed */}
+          <span class="summary-sub">
+            {open() ? 'Tap to collapse' : (props.msg.id.startsWith('checkpoint_') && props.msg.rawContent?.trim()) || 'Older turns compressed • Tap to view'}
+          </span>
         </span>
+        {/* the copy button (open only): its own target, so it doesn't close the card */}
+        <Show when={open() && props.msg.content.trim()}>
+          <span
+            class="summary-copy"
+            role="button"
+            title="Copy"
+            onClick={(e) => {
+              e.stopPropagation();
+              copyText(props.msg.content, 'Copied');
+              setCopied(true);
+              setTimeout(() => setCopied(false), 2000);
+            }}
+          >
+            <Icon name={copied() ? 'check' : 'copy'} size={15} color={copied() ? 'var(--success)' : 'color-mix(in srgb, var(--on-surface) 60%, transparent)'} />
+          </span>
+        </Show>
         <Icon name={open() ? 'chevron_up' : 'chevron_down'} size={18} color="var(--on-surface-variant)" />
       </button>
       <Collapse when={open()}>

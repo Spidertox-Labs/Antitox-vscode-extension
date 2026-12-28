@@ -1,6 +1,7 @@
 // Jarvis (the command center): shared types of the engine and the two small interfaces it has with the host.
 // Port of the Android app's data/jarvis/* minus voice: every Jarvis chat is a text chat (a "manager", keyed by its
 // chat id) that plans, delegates tasks to other chats of any agent, and gets their news back as hidden messages.
+import type { TeamCore } from '../teams/TeamCore';
 import type { AgentKind, ChatMessage, Conversation } from '../../../shared/model';
 import type {
   EditorContextView,
@@ -184,6 +185,10 @@ export interface JarvisHostApi {
   searchFiles(query: string): Promise<FileSuggestion[]>;
   /** Intelli is turned off (drawer ⏻). */
   isOff(): boolean;
+  /** The user's Teams (jarvis_teams*), null before it is ready. */
+  teams?(): TeamCore | null;
+  /** A member's DM from code: a new listed chat of that member (jarvis_teams_send as=message). */
+  sendToMember?(memberId: string, text: string): Promise<void>;
 }
 
 /** The bridge's authenticated JSON requests. */
@@ -200,6 +205,7 @@ export interface McpAccess {
 }
 
 export type JarvisActionMsg = Extract<ViewToHost, { type: 'jarvisAction' }>;
+export type JarvisAvatarMsg = Extract<ViewToHost, { type: 'jarvisAvatar' }>;
 
 /** What the host calls on the engine. */
 export interface JarvisHooks {
@@ -221,6 +227,8 @@ export interface JarvisHooks {
   snapshot(): JarvisState;
   /** A view's Jarvis button. May return a toast text. */
   action(msg: JarvisActionMsg, viewId: string): Promise<string | void>;
+  /** Settings → Jarvis → Screen & look → Custom avatar: the answer's fields (never throws). */
+  avatarRequest(msg: JarvisAvatarMsg, pickFolder: () => Promise<string | null>): Promise<Omit<Extract<HostToView, { type: 'jarvisAvatarDone' }>, 'type' | 'reqId'>>;
   /** Settings → Jarvis (pages 'jarvis' and 'jarvis.*'). */
   readonly settings: {
     rootItem(): SettingItem;

@@ -75,6 +75,21 @@ export interface ToolCall {
    * Claude: "Background" while a command runs in the foreground, "Stop" for a command running in the background.
    */
   actions?: ToolActionView[] | null;
+  /** Pictures the tool returned (an image read, a screenshot), drawn under the card's header (Models.kt). */
+  images?: ChatAttachment[] | null;
+  /** A file edit that made a new file: the card says "Created file" instead of "Edited file". */
+  createdFile?: boolean;
+  /** How the call was allowed or denied, when the agent records it ("Allowed · config · classifier"). */
+  permission?: string | null;
+  /** The file or folder the tool worked on, as a full path (the card shows it shortened under its header). */
+  filePath?: string | null;
+  /** A file read: the number of the first line of `output` (the card draws line numbers from it). */
+  firstLine?: number | null;
+  /**
+   * Antigravity: the live stream sent this step without its detail (an edit's diff, a read file's text, a picture).
+   * Opening the card asks for that one step in full (`toolDetail`); nothing is read for cards never opened.
+   */
+  detailPending?: boolean;
 }
 
 export interface ToolActionView {
@@ -97,6 +112,27 @@ export interface TokenUsage {
   isEstimated: boolean;
   costUsd?: number | null;
   model?: string | null;
+  /** Thinking tokens, when the agent counts them apart (OpenCode; already part of outputTokens). */
+  reasoningTokens?: number;
+  /** Why the model stopped ("end_turn", "tool_use", "max_tokens"…), when known. */
+  stopReason?: string | null;
+  /** The API requests that made the reply (Claude history). */
+  requestIds?: string[];
+  /** The permission mode the prompt was sent in (Claude: "auto", "acceptEdits", "plan"…). */
+  permissionMode?: string | null;
+  /** What each API call of the reply used, in order, when the reply took more than one. */
+  apiCalls?: ApiCallUsage[];
+}
+
+/** One API call of a reply: its tokens (input without the cache, output, cache read and written). */
+export interface ApiCallUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  requestId?: string | null;
+  /** What the call cost, when the agent says (OpenCode). */
+  cost?: number | null;
 }
 
 export interface ChatAttachment {
@@ -180,6 +216,11 @@ export interface Conversation {
   parentConversationId?: string | null;
   subagentRole?: string | null;
   subagentTypeName?: string | null;
+  /**
+   * Can only be read (a Claude Code subagent's transcript): no sending, fork, archive or rewind; the drawer can still
+   * copy its id, rename, export and delete it (delete not while it runs).
+   */
+  readOnly?: boolean;
   nestingDepth: number;
   agent: AgentKind;
   archived: boolean;
@@ -188,24 +229,8 @@ export interface Conversation {
   isJarvis?: boolean;
   /** Jarvis: leave it out of All and the agent tabs (Settings → Jarvis → "Jarvis chats in the chat list"). */
   jarvisHidden?: boolean;
-  /** Group chats: a bot's hidden chat (never listed in the drawer; the group's member menu opens it). */
-  groupBot?: boolean;
-  /** Crew: the user's DM with a crew bot (not listed in the drawer; the Crew screen opens it; the chat shows its face). */
-  crew?: CrewChatTag | null;
-}
-
-/** Crew (src/core/crew): the bot a DM belongs to, drawn above its chat. */
-export interface CrewChatTag {
-  botId: string;
-  threadId: string;
-  name: string;
-  title: string;
-  emoji: string;
-  color: string;
-  /** talk | read | edit | auto | full: what it may do (as it runs now). */
-  access: string;
-  /** What is only asked of the model, not enforced on its engine (null = all enforced). */
-  softNote: string | null;
+  /** Teams: a member's DM the user opened (the list draws the member's face; src/core/teams). */
+  teamMember?: { id: string; name: string; look: import('./teams').MemberLook } | null;
 }
 
 export interface QueuedMessage {
@@ -234,6 +259,12 @@ export interface AiModel {
   quotaText?: string | null;
   /** Grouping label in the model picker (e.g. quota group). */
   group?: string | null;
+  /** Antigravity: the hub's family of this model when it groups it by thinking level ("gemini-4-hydrogen"). */
+  groupKey?: string | null;
+  /** That thinking level's id ("xhigh"); `tier` is its name ("Extra High"). */
+  levelKey?: string | null;
+  /** Antigravity: the most context a chat with this model may use before it is compacted (tokens; 0 / absent = unknown). */
+  contextLimit?: number | null;
 }
 
 export interface ArtifactSnapshot {

@@ -3,12 +3,35 @@
 // replays a realistic turn — prompt with attachments → thinking → markdown → tool calls (RUNNING → SUCCESS/FAILED,
 // output, a diff) → a pending approval → a question → a queued message → final reply with token usage.
 // URL options: ?mock&view=panel (editor tab layout) · &empty (start on a new chat) · &theme=light|dark · &fast
+// Picture pets: &pets (no intros; =settings|pack|store opens that page) · &usepack[=id] (the floating pet is that pack;
+// &workanim=0|1|2 full / calm / still while an agent works)
+// · &petplay=what (pet_play after 2.5 s) · &rasterize (a petRasterize request, answered with a toast)
 import type { AgentKind, AiModel, ArtifactSnapshot, ChatAttachment, ChatMessage, Conversation, QueuedMessage, ToolCall } from '@shared/model';
-import type { AgentStatus, ApprovalView, ChatPatch, ChipDetailsView, ControlChipView, HostToView, JarvisState, ModelsState, NoteView, QuestionView, SlashCommandView, ViewToHost } from '@shared/protocol';
+import type {
+  AgentStatus,
+  ApprovalView,
+  AttentionChatView,
+  ChatPatch,
+  ChipDetailsView,
+  ControlChipView,
+  HostToView,
+  JarvisState,
+  ModelsState,
+  NoteView,
+  PetPackInfo,
+  PetStoreEntryView,
+  PetStoreView,
+  QuestionView,
+  SlashCommandView,
+  ViewToHost,
+} from '@shared/protocol';
+import { BLOOP_COLORS, makeBloop, makePuff, PEBBLE_COLORS, SPROUT_COLORS, type TestPackFiles } from '../pets/pack/testPack';
 import { createMockSettings } from './mockSettings';
-import { createMockGroups } from './mockGroups';
-import { createMockCrew } from './mockCrew';
+import { createMockTeams } from './mockTeams';
+import { createMockJarvisAvatar } from './mockJarvisAvatar';
 import { mockCheckpointRequest, mockRestorePoints } from './mockCheckpoints';
+import { cardsChat } from './mockCards';
+import { createMockVoice } from './mockVoice';
 
 type Post = (m: HostToView) => void;
 
@@ -107,11 +130,13 @@ const ARTIFACTS: ArtifactSnapshot[] = [
 // ---------------------------------------------------------------- controls strips (per chat, and per agent for new chats)
 
 type Ctl = Record<string, string>;
+/** ?attention: the attention feed the mock sends (the pet's badge and glance). */
+let mockAttention: AttentionChatView[] = [];
 const CTL_DEFAULTS: Record<AgentKind, Ctl> = {
   CLAUDE: { mode: 'auto', effort: '', thinking: 'on' },
   CODEX: { plan: 'off', reasoning: 'medium', approvals: 'auto' },
   OPENCODE: { agent: 'build', approvals: 'ask' },
-  AGY: {},
+  AGY: { preset: 'default', thinking: 'hydrogen-high' },
 };
 const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 
@@ -192,7 +217,68 @@ function controlsFor(agent: AgentKind, c: Ctl, started: boolean): ControlChipVie
       { id: 'approvals', title: 'Approvals', note: 'Applies to this chat right away and to new chats. Requests show above the message box.', label: m[1], kind: 'select', value: m[0], icon: m[3], tone: m[0] === 'auto' ? 'warn' : null, options: modes.map(([value, label, description]) => ({ value, label, description })) },
     ];
   }
+  if (agent === 'AGY') {
+    // the app's AgyControlsStrip: preset, thinking level, context (once a reply came), Browser
+    const presets: [string, string, string, string, ControlChipView['tone']][] = [
+      ['default', 'Default', 'Terminal commands require confirmation. Files outside workspace require confirmation.', 'shield', null],
+      ['machine', 'Full machine', 'Terminal commands require confirmation. Full read/write access to all files on this computer.', 'folder_open', 'warn'],
+      ['turbo', 'Turbo', 'Full auto-run: terminal commands execute immediately and all files can be accessed.', 'bolt', 'success'],
+      ['settings:agy.permissions', 'Custom', 'Configure terminal command execution and external filesystem permissions separately.', 'tune', 'accent'],
+    ];
+    const levels: [string, string][] = [
+      ['hydrogen-low', 'Low'],
+      ['hydrogen-medium', 'Medium'],
+      ['hydrogen-high', 'High'],
+      ['hydrogen-xhigh', 'Extra High'],
+    ];
+    const p = presets.find((x) => x[0] === c.preset) ?? presets[0];
+    const out: ControlChipView[] = [
+      { id: 'preset', label: p[1], title: 'Commands & Permissions', note: 'For every Antigravity chat.', kind: 'select', value: p[0], icon: p[3], tone: p[4], options: presets.map(([value, label, description]) => ({ value, label, description })) },
+      { id: 'thinking', label: `Thinking · ${levels.find((l) => l[0] === c.thinking)?.[1] ?? 'High'}`, title: 'Thinking', note: 'How long Gemini 4 Hydrogen thinks', kind: 'select', value: c.thinking, icon: 'psychology', tone: 'accent', options: levels.map(([value, label]) => ({ value, label, description: `Gemini 4 Hydrogen (${label})` })) },
+    ];
+    if (started) out.push({ id: 'context', label: 'Context 23%', title: 'Context window', kind: 'info', value: '118000', icon: 'data_usage', tone: 'success' });
+    out.push({ id: 'browser', label: 'Browser', title: 'Open in a browser', kind: 'info', value: '', icon: 'language', tone: 'muted' });
+    return out;
+  }
   return [];
+}
+
+/** Antigravity's cards for its info chips (`/context`, Browser). */
+function agyChipDetailsFor(id: string, conversationId: string | null): ChipDetailsView | null {
+  const base = { chipId: id, conversationId };
+  if (id === 'browser')
+    return {
+      ...base,
+      title: 'Open in a browser',
+      note: "Antigravity's web page opens on this chat. The link works once, for 2 minutes; the browser then stays signed in for 30 days.",
+      actions: [
+        { id: 'open', label: 'Open in your browser', primary: true },
+        { id: 'copy', label: 'Copy the link' },
+      ],
+    };
+  if (id === 'context')
+    return {
+      ...base,
+      title: 'Context window',
+      subtitle: 'Antigravity · Gemini 4 Hydrogen (High)',
+      headline: { value: '118k / 512k tokens', caption: '23% used', tone: 'ok' },
+      breakdown: {
+        total: 512_000,
+        parts: [
+          { label: 'Conversation', value: 84_000, text: '84.0k', color: '#6A9BCC' },
+          { label: 'Tools', value: 22_000, text: '22.0k', color: '#D97757' },
+          { label: 'System', value: 12_000, text: '12.0k', color: '#9C87D9' },
+          { label: 'Free space', value: 394_000, text: '394k', free: true },
+        ],
+      },
+      rows: [
+        { label: 'Conversation › Messages', value: '61.2k' },
+        { label: 'Conversation › Tool results', value: '22.8k' },
+      ],
+      note: 'Compact now summarizes the conversation so far to free up context: from then on the model works from that summary instead of the full history.',
+      actions: [{ id: 'compact', label: 'Compact now' }],
+    };
+  return null;
 }
 
 /** Claude Code's cards for its info chips (context window, prompt cache, usage limits); null = no card (a toast). */
@@ -259,12 +345,16 @@ const MODELS: Record<AgentKind, ModelsState> = {
   CLAUDE: {
     agent: 'CLAUDE',
     selectedId: 'default',
-    groups: [{ name: 'All models', windows: [{ label: '5h', remaining: 0.91, resetText: '2h 20m' }, { label: '7d', remaining: 0.68, resetText: '2d 17h' }] }],
+    // (a custom provider is its own group, as ClaudeBackend lists it)
+    groups: [{ name: 'All models', windows: [{ label: '5h', remaining: 0.91, resetText: '2h 20m' }, { label: '7d', remaining: 0.68, resetText: '2d 17h' }] }, { name: 'OpenRouter' }],
     models: [
       model({ id: 'default', displayName: 'Default (Sonnet 5.5)', baseName: 'Default (recommended)', family: 'CLAUDE', description: 'Sonnet 5.5 · Efficient for routine tasks', isDefault: true, quotaRemaining: 0.9, quotaText: '90%', group: 'All models' }),
       model({ id: 'opus', displayName: 'Opus 5.5', baseName: 'Opus 5.5', family: 'CLAUDE', description: 'For complex work and everyday tasks', quotaRemaining: 0.9, group: 'All models' }),
       model({ id: 'sonnet', displayName: 'Sonnet 5.5', baseName: 'Sonnet 5.5', family: 'CLAUDE', description: 'Most efficient for simpler tasks', quotaRemaining: 0.9, group: 'All models' }),
       model({ id: 'haiku', displayName: 'Haiku 4.5', baseName: 'Haiku 4.5', family: 'CLAUDE', description: 'Fastest model for quick answers', quotaRemaining: 0.9, group: 'All models' }),
+      // a custom provider (Settings → Claude Code → Custom providers): the model sheet's provider chips
+      model({ id: '@openrouter/deepseek/deepseek-v4', displayName: 'DeepSeek V4', baseName: 'DeepSeek V4', family: 'OTHER', description: 'OpenRouter', group: 'OpenRouter' }),
+      model({ id: '@openrouter/qwen/qwen3-coder', displayName: 'Qwen3 Coder', baseName: 'Qwen3 Coder', family: 'OTHER', description: 'OpenRouter', group: 'OpenRouter' }),
     ],
   },
   AGY: {
@@ -275,6 +365,17 @@ const MODELS: Record<AgentKind, ModelsState> = {
       { name: 'Claude & GPT', windows: [{ label: '5h', remaining: 0.15, resetText: '58m' }, { label: '7d', remaining: 0.81, resetText: '4d 2h' }] },
     ],
     models: [
+      // a family the hub groups by thinking level (grouped_models): one row, Low … Extra High
+      ...(
+        [
+          ['low', 'Low'],
+          ['medium', 'Medium'],
+          ['high', 'High'],
+          ['xhigh', 'Extra High'],
+        ] as const
+      ).map(([lk, name]) =>
+        model({ id: `gemini-4-hydrogen-${lk}`, displayName: `Gemini 4 Hydrogen (${name})`, baseName: 'Gemini 4 Hydrogen', tier: name, groupKey: 'gemini-4-hydrogen', levelKey: lk, contextLimit: 512_000, family: 'GEMINI', description: 'Our most capable model', isDefault: lk === 'high', quotaRemaining: 0.42, group: 'Gemini' }),
+      ),
       model({ id: 'gemini-3-pro-high', displayName: 'Gemini 3 Pro (High)', baseName: 'Gemini 3 Pro', tier: 'High', family: 'GEMINI', description: 'Deep reasoning for hard problems', quotaRemaining: 0.42, group: 'Gemini' }),
       model({ id: 'gemini-3-pro-low', displayName: 'Gemini 3 Pro (Low)', baseName: 'Gemini 3 Pro', tier: 'Low', family: 'GEMINI', description: 'Deep reasoning for hard problems', quotaRemaining: 0.42, group: 'Gemini' }),
       model({ id: 'gemini-3-flash', displayName: 'Gemini 3 Flash', baseName: 'Gemini 3 Flash', family: 'GEMINI', description: 'Fast and light', quotaRemaining: 0.42, group: 'Gemini' }),
@@ -899,19 +1000,57 @@ export function startMock(post: Post): (m: ViewToHost) => void {
 
   // ---------------------------------------------------------------- view → host
   const mockSettings = createMockSettings(post);
-  const mockGroups = createMockGroups(post);
-  const mockCrew = createMockCrew(post);
+  const mockPets = createMockPets(post, (key, value) => mockSettings.handle({ type: 'setUiPref', key, value }));
+  const mockTeams = createMockTeams(post, params.has('teams'));
   let savedProjects = [WS.api, 'file:///home/dev/projects/old-blog'];
   const jstate = jarvisState();
+  // ?jarvisavatar: the custom avatar on with drawn pictures; ?jarvislook: Settings → Jarvis → Screen & look
+  const mockAvatar = createMockJarvisAvatar(post, jstate);
+  const mockVoice = createMockVoice(post);
   let mockNotes: NoteView[] = [
     { id: 'n1', kind: 'todo', title: 'Ship the weather dashboard', text: '', items: [{ id: 'i1', text: 'Hourly chart on canvas', done: true }, { id: 'i2', text: 'Reduced-motion fallback', done: true }, { id: 'i3', text: 'Smaller forecast cards on phones', done: false }, { id: 'i4', text: 'Lighthouse pass', done: false }], pinned: true, createdAt: now - 3 * DAY, updatedAt: now - 20 * MIN },
     { id: 'n2', kind: 'note', title: 'API keys', text: 'OpenWeather: in .env as WEATHER_KEY\nNever commit it — the agent knows (see CLAUDE.md).', items: [], pinned: false, createdAt: now - 5 * DAY, updatedAt: now - 2 * HOUR },
     { id: 'n3', kind: 'note', title: 'Ideas', text: 'Aurora background that follows the sunrise time.\nA tiny sparkline in the tab title?', items: [], pinned: false, createdAt: now - 9 * DAY, updatedAt: now - 2 * DAY },
   ];
+  // sign-in from the chat (?signedout=AGENT): the browser flow is faked; Claude signs in once a code is submitted or
+  // after 20 s, Antigravity / Codex after 6 s; Cancel stops it
+  const signInDone = new Map<string, number>();
+  const pushAgents = () => post({ type: 'agents', agents: agents.map((a) => ({ ...a })) });
+  const fakeSignIn = (m: ViewToHost): boolean => {
+    if (m.type !== 'settingAction') return false;
+    const kind = m.id.startsWith('claude.') ? 'CLAUDE' : m.id.startsWith('agy.') ? 'AGY' : m.id.startsWith('codex.') ? 'CODEX' : null;
+    const a = kind ? (agents.find((x) => x.kind === kind) as any) : null;
+    if (!a || !/^(claude\.signin|agy\.signin|codex\.signin|codex\.login)/.test(m.id)) return false;
+    const finish = () => {
+      clearTimeout(signInDone.get(kind!));
+      Object.assign(a, { state: 'online', label: 'Ready', detail: 'dev@example.com', signedOut: false, signIn: null, account: 'dev@example.com' });
+      pushAgents();
+      post({ type: 'toast', level: 'info', message: `Signed in to ${a.kind === 'AGY' ? 'Antigravity' : a.kind === 'CODEX' ? 'Codex' : 'Claude'}` });
+    };
+    if (/\.(cancel|loginCancel)$/.test(m.id) || m.id === 'codex.loginCancel') {
+      clearTimeout(signInDone.get(kind!));
+      a.signIn = null;
+      pushAgents();
+    } else if (m.id === 'claude.signin.code') {
+      setTimeout(finish, 900);
+    } else if (m.id === 'claude.signin.manual' || m.id === 'agy.signin.open' || m.id === 'codex.loginOpen') {
+      post({ type: 'toast', level: 'info', message: '(mock) the browser would open the page' });
+    } else if (!a.signIn) {
+      setTimeout(() => {
+        a.signIn = kind === 'CLAUDE' ? { url: 'https://claude.ai/oauth/authorize?…', codeUrl: 'https://console.anthropic.com/oauth/code' } : kind === 'CODEX' ? { url: 'https://auth.openai.com/…', code: null } : { url: 'https://accounts.google.com/…' };
+        pushAgents();
+        signInDone.set(kind!, window.setTimeout(finish, (kind === 'CLAUDE' ? 20000 : 6000) * SPEED));
+      }, 700);
+    }
+    return true;
+  };
   return (m: ViewToHost) => {
+    if (fakeSignIn(m)) return;
     if (mockSettings.handle(m)) return;
-    if (mockGroups(m)) return;
-    if (mockCrew(m)) return;
+    if (mockPets.handle(m)) return;
+    if (mockTeams.handle(m)) return;
+    if (mockAvatar.handle(m)) return;
+    if (mockVoice.handle(m)) return;
     switch (m.type) {
       case 'ready': {
         const view = (params.get('view') as 'sidebar' | 'panel') ?? 'sidebar';
@@ -926,6 +1065,25 @@ export function startMock(post: Post): (m: ViewToHost) => void {
           defaultAgent: 'CLAUDE',
           firstRun: params.has('firstrun'),
         });
+        // ?attention: other chats that wait, work and finished (the pet's badge, glance and reactions)
+        if (params.has('attention')) {
+          const t = Date.now();
+          mockAttention = [
+            { agent: 'CODEX', id: 'codex-ci', state: 'working', step: null, waiting: [{ id: 'w1', kind: 'approval', tool: 'execCommandApproval', text: 'git push --force-with-lease origin fix/arm64', detail: 'Codex wants to update the remote branch', options: [], since: t - 95_000, answerable: true }], started: t - 6 * MIN, ended: 0, final: '', error: '' },
+            { agent: 'CLAUDE', id: 'claude-zsh', state: 'working', step: null, waiting: [{ id: 'q1', kind: 'question', tool: 'AskUserQuestion', text: 'Lazy-load nvm or drop it?', detail: '', options: ['Lazy-load', 'Drop it'], since: t - 30_000, answerable: true }], started: t - 2 * MIN, ended: 0, final: '', error: '' },
+            { agent: 'CLAUDE', id: 'claude-css', state: 'working', step: { kind: 'edit', text: 'src/styles/card.css' }, waiting: [], started: t - 4 * MIN, ended: 0, final: '', error: '' },
+            { agent: 'CODEX', id: 'codex-sql', state: 'done', step: null, waiting: [], started: t - 20 * MIN, ended: t - 8 * MIN, final: 'The orders query now uses the (customer_id, created_at) index: 1.8 s → 40 ms.', error: '' },
+          ];
+          setTimeout(() => post({ type: 'attention', chats: mockAttention }), 300);
+          // a minute later one more needs the user (the pet perks up and says which)
+          setTimeout(() => {
+            mockAttention = [
+              { agent: 'CLAUDE', id: 'claude-regex', state: 'working', step: null, waiting: [{ id: 'p1', kind: 'approval', tool: 'Bash', text: 'npm test -- semver', detail: '', options: [], since: Date.now(), answerable: true }], started: Date.now() - MIN, ended: 0, final: '', error: '' },
+              ...mockAttention,
+            ];
+            post({ type: 'attention', chats: mockAttention });
+          }, 8000 * SPEED);
+        }
         // ?missing=AGENT: that agent's CLI is not installed (the setup card, the Install banner)
         if (params.has('missing')) {
           const k = (params.get('missing') || 'CODEX').toUpperCase();
@@ -975,12 +1133,20 @@ export function startMock(post: Post): (m: ViewToHost) => void {
               }),
             2500 * SPEED,
           );
+        mockPets.ready();
+        mockVoice.ready();
+        mockAvatar.ready();
+        mockTeams.ready();
         // shared view prefs arrive a moment later (the view starts on its defaults)
         setTimeout(mockSettings.sendPrefs, 300 * SPEED);
         setTimeout(sendConversations, 700 * SPEED);
         for (const s of Object.values(models)) post({ type: 'models', state: s });
         if (params.has('empty')) open(null, 'CLAUDE');
-        else {
+        else if (params.has('cards')) {
+          // ?cards: one chat with every kind of tool card (dev/mockCards.ts)
+          const msgs = cardsChat('conv-cards');
+          post({ type: 'chat', conversationId: 'conv-cards', patch: { reset: true, agent: 'CLAUDE', isLoading: false, order: msgs.map((m) => m.id), upserts: msgs } });
+        } else {
           open(MAIN);
           void scenario();
         }
@@ -1011,6 +1177,17 @@ export function startMock(post: Post): (m: ViewToHost) => void {
           c.queued = [...c.queued, { id: id('q'), text: m.text, attachmentCount: m.attachments.length, canSendNow: true, canDelete: true, isPending: false }];
           patch(m.conversationId, { queued: c.queued });
         } else void reply(m.conversationId, m.text, m.attachments);
+        break;
+      }
+      case 'attentionAnswer': {
+        mockAttention = mockAttention.map((c) => (c.id === m.chatId ? { ...c, waiting: c.waiting.filter((w) => w.id !== m.itemId), step: { kind: 'run', text: 'npm test' } } : c));
+        post({ type: 'toast', level: 'info', message: `${m.action === 'answer' ? `Answered "${m.answer}"` : m.action === 'approve' ? 'Approved' : 'Denied'}` });
+        setTimeout(() => post({ type: 'attention', chats: mockAttention }), 200);
+        break;
+      }
+      case 'attentionStop': {
+        mockAttention = mockAttention.map((c) => (c.id === m.chatId ? { ...c, state: 'stopped', ended: Date.now(), waiting: [], step: null } : c));
+        setTimeout(() => post({ type: 'attention', chats: mockAttention }), 200);
         break;
       }
       case 'stop': {
@@ -1152,7 +1329,7 @@ export function startMock(post: Post): (m: ViewToHost) => void {
         const ctl = ctlOf(key, m.agent);
         if (m.value === 'details') {
           // Claude Code answers with a card: first "loading", then the full one (other agents toast)
-          const card = m.agent === 'CLAUDE' ? chipDetailsFor(m.id, m.conversationId) : null;
+          const card = m.agent === 'CLAUDE' ? chipDetailsFor(m.id, m.conversationId) : m.agent === 'AGY' ? agyChipDetailsFor(m.id, m.conversationId) : null;
           if (card) {
             post({ type: 'chipDetails', details: { chipId: card.chipId, conversationId: card.conversationId, title: card.title, subtitle: card.subtitle, loading: true } });
             setTimeout(() => post({ type: 'chipDetails', details: card }), 600 * SPEED);
@@ -1160,7 +1337,7 @@ export function startMock(post: Post): (m: ViewToHost) => void {
           break;
         }
         if (m.value.startsWith('action:')) {
-          post({ type: 'toast', level: 'info', message: m.value === 'action:compact' ? 'Compacting the conversation…' : `Ran ${m.value.slice(7)}` });
+          post({ type: 'toast', level: 'info', message: m.value === 'action:compact' ? 'Compacting the conversation…' : m.value === 'action:open' ? 'Opened Antigravity in your browser' : m.value === 'action:copy' ? 'Link copied: it works once, for 2 minutes' : `Ran ${m.value.slice(7)}` });
           break;
         }
         if (m.value === 'run') {
@@ -1519,6 +1696,36 @@ function showcaseHistory(cid: string): ChatMessage[] {
     { id: `${cid}-a2`, conversationId: cid, role: 'ASSISTANT', content: 'Done: the forecast cards are now `min-width: 72px` with `gap: 8px`, so all seven fit on a phone.\n\nMarkers quoted in code stay text: `<!-- error -->{"title":"Boom","userMessage":"x"}<!-- /error -->` and `<!-- tool_call:<id> -->`, also mid-sentence <!-- tool_call:abc_1 --> like this.' +
         // Agent memory: a block the chat shows as a chip (the mock answers memoryRequest)
         `\n\n${fence}intelli-memory\nfile: card-sizes.md\nmode: passive\nscope: project\ndescription: Forecast cards are 72px wide so seven fit on a phone\n---\nForecast cards: min-width 72px, gap 8px (2026-11-21), so all seven fit on a phone.\n${fence}`, toolCalls: [], isStreaming: false, attachments: [], createdAt: t0 + 6 * MIN },
+    // Phase 4 of the app-parity work: footnotes, money, ```diff blocks, html snippet vs page, a compaction summary
+    { id: `${cid}-u3`, conversationId: cid, role: 'USER', content: 'What changed in the chart code, and what does it cost to run?', toolCalls: [], isStreaming: false, attachments: [], createdAt: t0 + 8 * 60_000 },
+    {
+      id: `${cid}-a3`,
+      conversationId: cid,
+      role: 'ASSISTANT',
+      content:
+        'Hosting costs $5 and $6 a month on the two plans[^cost]; the chart now scales for high-DPI screens[^dpi].\n\n' +
+        `${fence}diff\ndiff --git a/app.js b/app.js\nindex 3f2a1c0..8b9d4e2 100644\n--- a/app.js\n+++ b/app.js\n@@ -12,6 +12,8 @@ function drawChart(canvas, points) {\n   const ctx = canvas.getContext('2d');\n-  canvas.width = canvas.clientWidth;\n-  canvas.height = canvas.clientHeight;\n+  const dpr = window.devicePixelRatio || 1;\n+  canvas.width = canvas.clientWidth * dpr;\n+  canvas.height = canvas.clientHeight * dpr;\n+  ctx.scale(dpr, dpr);\n   ctx.clearRect(0, 0, canvas.width, canvas.height);\n${fence}\n\n` +
+        `A snippet stays code:\n\n${fence}html\n<span class="temp">21°</span>\n${fence}\n\nA whole page gets the eye button:\n\n${fence}html\n<!DOCTYPE html>\n<html><body style="font:16px system-ui;background:#0f172a;color:#5eead4">\n<h1>21°</h1><p>Sunny</p>\n</body></html>\n${fence}\n\n` +
+        '[^cost]: Static hosting; the API key stays in a serverless function.\n[^dpi]: A 2x screen gets a canvas twice as large,\n    scaled back down with ctx.scale.',
+      toolCalls: [],
+      isStreaming: false,
+      attachments: [],
+      createdAt: t0 + 8 * 60_000 + 20_000,
+      modelId: 'opus',
+    },
+    {
+      id: `${cid}-a4`,
+      conversationId: cid,
+      role: 'ASSISTANT',
+      // a multi-file html_app site (the Code tab lists its files)
+      content: `A two-file app:\n\n${fence}html_app:index.html\n<!DOCTYPE html>\n<html><head><link rel="stylesheet" href="style.css"></head><body><h1>21°</h1></body></html>\n${fence}\n\n${fence}css:style.css\nbody { background: #0f172a; color: #5eead4; font: 16px system-ui }\n${fence}`,
+      toolCalls: [],
+      isStreaming: false,
+      attachments: [],
+      createdAt: t0 + 8 * 60_000 + 40_000,
+      modelId: 'opus',
+    },
+    { id: `${cid}-s1`, conversationId: cid, role: 'SUMMARY', content: 'The user is building a weather dashboard. Done: glass cards, aurora background, high-DPI chart, 72px forecast cards.', contextSummary: 'The user is building a weather dashboard.', toolCalls: [], isStreaming: false, attachments: [], createdAt: t0 + 9 * 60_000 },
   ];
 }
 
@@ -1634,3 +1841,291 @@ function subagentsHistory(cid: string): ChatMessage[] {
     { id: `${cid}-a2`, conversationId: cid, role: 'ASSISTANT', content: '_Agent "Port app UI to SolidJS webview" finished_\n\nThe UI port is in. Waiting for the integration study before merging.', toolCalls: [], isStreaming: false, attachments: [], createdAt: t0 + 4 * MIN },
   ] as ChatMessage[];
 }
+
+// ------------------------------------------------------------------------------------------------ picture pets
+
+/**
+ * Picture pets and the Pet Store: two packs drawn at runtime (pets/pack/testPack.ts), Import adds a third, Delete removes
+ * one (the real host asks first), the store lists a few pets (installed, an update, new ones, one whose picture link
+ * is broken) and installs with a progress bar.
+ */
+function createMockPets(post: Post, setPref: (key: string, value: unknown) => void) {
+  const files = new Map<string, TestPackFiles>();
+  const versions = new Map<string, number>();
+  const origins = new Map<string, { origin: string; storeSource: string; storeSha: string; storeVersion: string; importedAt: number }>();
+  let made = false;
+  const make = () => {
+    if (made) return;
+    made = true;
+    for (const f of [makeBloop('bloop', 'Bloop', BLOOP_COLORS), makePuff(), makeBloop('sprout', 'Sprout', SPROUT_COLORS, '🌱'), makeBloop('pebble', 'Pebble', PEBBLE_COLORS, '🪨')])
+      files.set(f.id, f);
+  };
+  let installed = ['bloop', 'puff'];
+  const t0 = Date.now();
+  origins.set('bloop', { origin: 'zip', storeSource: STORE_SRC, storeSha: 'sha-bloop-1', storeVersion: '1.0.0', importedAt: t0 - 3 * DAY });
+  origins.set('puff', { origin: 'mcp', storeSource: STORE_SRC, storeSha: 'sha-puff-1', storeVersion: '1.0.0', importedAt: t0 - DAY });
+
+  const info = (id: string): PetPackInfo => {
+    const f = files.get(id)!;
+    const o = origins.get(id) ?? { origin: 'zip', storeSource: '', storeSha: '', storeVersion: '', importedAt: Date.now() };
+    return {
+      id,
+      name: f.name,
+      author: f.author,
+      license: 'CC0-1.0',
+      source: id === 'puff' ? '' : 'https://example.com/intelli-test-pets',
+      about: f.about,
+      emoji: f.emoji,
+      tag: '',
+      pixelArt: f.pixelArt,
+      animations: f.animations,
+      frames: f.frames,
+      diskBytes: Object.values(f.sheets).reduce((n, u) => n + Math.round(u.length * 0.75), f.packJson.length),
+      states: f.states,
+      reactions: f.reactions,
+      warnings: id === 'bloop' ? ['states.carrying: no animation of its own (borrows working)'] : [],
+      origin: o.origin,
+      importedAt: o.importedAt,
+      looks: f.looks,
+      specialName: f.specialName,
+      treat: f.treat,
+      storeSource: o.storeSource,
+      storeVersion: o.storeVersion,
+      storeSha: o.storeSha,
+      version: versions.get(id) ?? 1,
+    };
+  };
+  const sendPacks = () => post({ type: 'petPacks', packs: installed.filter((id) => files.has(id)).map(info) });
+
+  // ---- the store
+  const sources = [
+    { key: STORE_SRC, name: 'AntiTox Code Pets', page: 'https://github.com/spidertox/Antitox-Code-pets', builtIn: true },
+    { key: 'gh:friend/pixel-pals', name: 'friend/pixel-pals', page: 'https://github.com/friend/pixel-pals', builtIn: false },
+  ];
+  const progress = new Map<string, number>();
+  let loading = false;
+  let open = false;
+  let fetchedAt = 0;
+  const catalog = () => {
+    const e = (key: string, sourceKey: string, id: string, version: string, sha: string, extra: Partial<PetStoreEntryView>): PetStoreEntryView => {
+      const f = files.get(id);
+      const o = origins.get(id);
+      const state: PetStoreEntryView['state'] = !installed.includes(id)
+        ? 'get'
+        : o?.storeSource !== sourceKey
+          ? 'other'
+          : o.storeSha === sha
+            ? 'installed'
+            : 'update';
+      return {
+        key,
+        sourceKey,
+        id,
+        name: f?.name ?? id,
+        version,
+        description: f?.about ?? '',
+        authors: ['Intelli test kit'],
+        license: 'CC0-1.0',
+        tags: ['test', f?.pixelArt ? 'pixel-art' : 'smooth'],
+        emoji: f?.emoji ?? '🐾',
+        pixelArt: f?.pixelArt ?? true,
+        animations: f?.animations ?? 0,
+        frames: f?.frames ?? 0,
+        states: f?.states ?? [],
+        previewUrl: f?.preview ?? '',
+        size: 48_000,
+        link: `https://github.com/spidertox/Antitox-Code-pets/tree/main/pets/${id}`,
+        state,
+        progress: progress.has(key) ? progress.get(key)! : null,
+        ...extra,
+      };
+    };
+    return [
+      e(`${STORE_SRC}:bloop`, STORE_SRC, 'bloop', '1.0.0', 'sha-bloop-1', {}),
+      e(`${STORE_SRC}:puff`, STORE_SRC, 'puff', '1.1.0', 'sha-puff-2', { description: 'Now with a sleeping picture.' }),
+      e(`${STORE_SRC}:sprout`, STORE_SRC, 'sprout', '0.3.0', 'sha-sprout-1', {}),
+      e(`${STORE_SRC}:comet`, STORE_SRC, 'comet', '2.0.0', 'sha-comet-1', {
+        name: 'Comet',
+        emoji: '☄️',
+        description: 'Its picture link is broken on purpose (the emoji shows instead).',
+        previewUrl: 'https://example.invalid/comet.png',
+        size: 1_900_000,
+      }),
+      e('gh:friend/pixel-pals:pebble', 'gh:friend/pixel-pals', 'pebble', '1.0.0', 'sha-pebble-1', { authors: ['friend'] }),
+    ].filter((x) => sources.some((s) => s.key === x.sourceKey));
+  };
+  const storeView = (): PetStoreView => ({
+    sources: sources.map((s) => ({ ...s })),
+    entries: catalog(),
+    errors: {},
+    loading,
+    fetchedAt,
+  });
+  const sendStore = () => open && post({ type: 'petStore', store: storeView() });
+  const refresh = () => {
+    loading = true;
+    sendStore();
+    setTimeout(() => {
+      loading = false;
+      fetchedAt = Date.now();
+      sendStore();
+    }, 900 * SPEED);
+  };
+  const install = (key: string) => {
+    const entry = catalog().find((x) => x.key === key);
+    if (!entry || progress.has(key)) return;
+    if (!files.has(entry.id)) {
+      post({ type: 'toast', level: 'error', message: `Could not get it: ${entry.name} is not in the mock` });
+      return;
+    }
+    let p = 0;
+    progress.set(key, 0);
+    sendStore();
+    const tick = setInterval(() => {
+      p = Math.min(1, p + 0.17);
+      progress.set(key, p);
+      sendStore();
+      if (p < 1) return;
+      clearInterval(tick);
+      progress.delete(key);
+      if (!installed.includes(entry.id)) installed = [...installed, entry.id];
+      const sha = entry.id === 'puff' ? 'sha-puff-2' : `sha-${entry.id}-1`;
+      origins.set(entry.id, { origin: 'zip', storeSource: entry.sourceKey, storeSha: sha, storeVersion: entry.version, importedAt: Date.now() });
+      versions.set(entry.id, (versions.get(entry.id) ?? 1) + 1);
+      sendPacks();
+      sendStore();
+      post({ type: 'toast', level: 'info', message: `${entry.name} is ready` });
+    }, 250 * SPEED);
+  };
+
+  return {
+    /** The view said ready: the pack list, plus the dev switches. */
+    ready() {
+      make();
+      setTimeout(sendPacks, 250 * SPEED);
+      if (params.has('pets') || params.has('usepack')) {
+        setPref('gemmyIntroSeen', true);
+        setPref('gemmyEnabled', true);
+        setPref('wallpaperIntroShown', true);
+      }
+      if (params.has('usepack'))
+        setPref('petSettings', JSON.stringify({ kind: 'pack', pack: params.get('usepack') || 'bloop', restAfter: 15, workAnim: +(params.get('workanim') ?? 1) }));
+      const page = params.get('pets');
+      const pageId = page === 'settings' ? 'local:pets' : page === 'pack' ? `local:pack:${params.get('pack') || 'bloop'}` : page === 'store' ? 'local:petstore' : null;
+      if (pageId) setTimeout(() => post({ type: 'jarvisNavigate', screen: 'settings', settingsPage: pageId }), 700 * SPEED);
+      const play = params.get('petplay');
+      if (play) setTimeout(() => post({ type: 'petPlay', what: play, ms: 5000 }), 2500 * SPEED);
+      if (params.has('rasterize'))
+        setTimeout(
+          () =>
+            post({
+              type: 'petRasterize',
+              reqId: 'mock-raster-1',
+              width: 64,
+              height: 64,
+              svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges"><rect x="3" y="5" width="10" height="9" fill="#8b6cff"/><rect x="5" y="8" width="2" height="2" fill="#fff"/><rect x="9" y="8" width="2" height="2" fill="#fff"/></svg>',
+            }),
+          2000 * SPEED,
+        );
+    },
+    handle(m: ViewToHost): boolean {
+      switch (m.type) {
+        case 'petPackFiles': {
+          const f = files.get(m.id);
+          setTimeout(
+            () =>
+              post(
+                f && installed.includes(m.id)
+                  ? { type: 'petPackFiles', id: m.id, version: versions.get(m.id) ?? 1, packJson: f.packJson, sheets: f.sheets }
+                  : { type: 'petPackFiles', id: m.id, version: 0, packJson: '', sheets: {}, error: `not-found: no pack "${m.id}"` },
+              ),
+            150 * SPEED,
+          );
+          return true;
+        }
+        case 'petPackAction':
+          if (m.action === 'import') {
+            // the file picker, then Sprout (or Pebble) arrives
+            const next = ['sprout', 'pebble'].find((id) => !installed.includes(id));
+            setTimeout(() => {
+              if (!next) {
+                post({ type: 'petImported', id: null });
+                post({ type: 'toast', level: 'info', message: 'Import: every test pack is here already' });
+                return;
+              }
+              installed = [...installed, next];
+              origins.set(next, { origin: 'zip', storeSource: '', storeSha: '', storeVersion: '', importedAt: Date.now() });
+              sendPacks();
+              sendStore();
+              post({ type: 'petImported', id: next });
+            }, 900 * SPEED);
+          } else if (m.action === 'export' && m.id) {
+            post({ type: 'toast', level: 'info', message: `Save dialog: ${m.id}.zip` });
+          } else if (m.action === 'delete' && m.id) {
+            const id = m.id;
+            // the host asks first ("Delete Bloop?"); the mock just does it
+            setTimeout(() => {
+              installed = installed.filter((x) => x !== id);
+              sendPacks();
+              sendStore();
+            }, 300 * SPEED);
+          }
+          return true;
+        case 'petStore':
+          switch (m.action) {
+            case 'open':
+              open = true;
+              sendStore();
+              if (!fetchedAt) refresh();
+              break;
+            case 'close':
+              open = false;
+              break;
+            case 'refresh':
+              refresh();
+              break;
+            case 'install':
+              if (m.key) install(m.key);
+              break;
+            case 'addSource': {
+              const link = (m.link ?? '').trim();
+              const gh = /github\.com\/([\w.-]+\/[\w.-]+)/.exec(link);
+              setTimeout(() => {
+                if (!gh) {
+                  // what the real host would say: nothing added, and why
+                  post({ type: 'toast', level: 'error', message: 'Could not add it: not a GitHub repository or index.json link' });
+                  sendStore();
+                  return;
+                }
+                const key = `gh:${gh[1]}`;
+                if (!sources.some((x) => x.key === key)) sources.push({ key, name: gh[1], page: `https://github.com/${gh[1]}`, builtIn: false });
+                refresh();
+              }, 500 * SPEED);
+              break;
+            }
+            case 'removeSource':
+              if (m.key) {
+                const i = sources.findIndex((x) => x.key === m.key && !x.builtIn);
+                if (i >= 0) sources.splice(i, 1);
+                sendStore();
+              }
+              break;
+            case 'picture': {
+              // the real host downloads it; the kit's pictures are already data / local URLs (comet's link is broken)
+              const e = catalog().find((x) => x.key === m.key);
+              if (e?.previewUrl) setTimeout(() => post({ type: 'petStorePicture', previewUrl: e.previewUrl, dataUrl: e.previewUrl.includes('.invalid/') ? null : e.previewUrl }), 150 * SPEED);
+              break;
+            }
+          }
+          return true;
+        case 'petRasterized':
+          console.info('[mock] petRasterized', m.reqId, m.dataUrl ? `${m.dataUrl.length} chars` : m.error);
+          post({ type: 'toast', level: m.dataUrl ? 'info' : 'error', message: m.dataUrl ? `Rasterized ${m.reqId}: PNG ${Math.round(m.dataUrl.length / 1024)} KB` : `Rasterize failed: ${m.error}` });
+          return true;
+      }
+      return false;
+    },
+  };
+}
+
+const STORE_SRC = 'spidertox/Antitox-Code-pets';

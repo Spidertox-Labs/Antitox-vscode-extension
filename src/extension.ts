@@ -12,12 +12,9 @@ import { PhoneAccess } from './core/phone';
 import { agentFlags, BridgeManager, cliPathArgs } from './core/bridge/BridgeManager';
 import { McpHost } from './core/mcp/server';
 import { NotesStore, notesMcp } from './core/mcp/notes';
-import { RoomEngine } from './core/crew/rooms/engine';
-import { groupsMcp } from './core/crew/rooms/mcp';
-import { CrewEngine } from './core/crew/engine';
-import { watchEditorForCrew } from './crewEvents';
 import { themeMcp } from './core/mcp/theme';
 import { setPresetEnv } from './core/mcp/presets';
+import { Pets } from './core/pets';
 import { JarvisEngine } from './core/jarvis/engine';
 import { jarvisMcp } from './core/jarvis/mcp';
 import { AgentMemory } from './core/memory/memory';
@@ -31,6 +28,12 @@ import { ClaudeBackend } from './core/claude/ClaudeBackend';
 import { OpenCodeBackend } from './core/opencode/OpenCodeBackend';
 import { PreviewServer } from './core/preview/server';
 import { checkpoints } from './core/checkpoints';
+import { TeamCore } from './core/teams/TeamCore';
+import { MemoryClient } from './core/memory/client';
+import { createGrowth } from './core/teams/growth/growth';
+import { TeamDms } from './core/teams/dms';
+import { teamMcp } from './core/teams/mcp';
+import { attachChats, forwardToLeader, type TeamChats } from './core/teams/chats';
 import { diffDocs } from './diffDocs';
 import { showSystemNote, systemNotifyUnavailable } from './systemNotify';
 import type { AgentKind, ChatAttachment } from '../shared/model';
@@ -45,8 +48,8 @@ let previewReady: Promise<void> | null = null;
 let sidebarView: vscode.WebviewView | undefined;
 /** The count on the Intelli icon (kept for a side bar that is created later). */
 let badge: vscode.ViewBadge | undefined;
-/** The Crew's status bar item ("Crew: 2 working · 1 needs you"), made when there is something to say. */
-let crewItem: vscode.StatusBarItem | undefined;
+/** Teams' status bar item ("Teams: 2 working · 1 needs you"), shown only while something is going on. */
+let teamsItem: vscode.StatusBarItem | undefined;
 
 const MAX_SELECTION = 40_000;
 const EXCLUDE = '**/{node_modules,.git,dist,build,out,.next,.venv,__pycache__,target}/**';
@@ -74,7 +77,7 @@ function webviewHtml(webview: vscode.Webview, extUri: vscode.Uri): string {
     html = html.replace(/<script\b/g, `<script nonce="${nonce}"`);
     return html;
   } catch {
-    return `<!doctype html><html lang="en"><head><meta charset="UTF-8">${head}<meta name="viewport" content="width=device-width, initial-scale=1.0"><link rel="stylesheet" href="index.css"><title>AntiTox Code</title></head><body><div id="root"></div><script type="module" nonce="${nonce}" src="index.js"></script></body></html>`;
+    return `<!doctype html><html lang="en"><head><meta charset="UTF-8">${head}<meta name="viewport" content="width=device-width, initial-scale=1.0"><link rel="stylesheet" href="index.css"><title>Intelli</title></head><body><div id="root"></div><script type="module" nonce="${nonce}" src="index.js"></script></body></html>`;
   }
 }
 
@@ -104,7 +107,7 @@ function connectWebview(
 }
 
 function openChatPanel(context: vscode.ExtensionContext, conversationId: string | null) {
-  const panel = vscode.window.createWebviewPanel('intelli.chatPanel', conversationId ? 'AntiTox Code Chat' : 'New Chat', vscode.ViewColumn.Beside, {
+  const panel = vscode.window.createWebviewPanel('intelli.chatPanel', conversationId ? 'Intelli Chat' : 'New Chat', vscode.ViewColumn.Beside, {
     enableScripts: true,
     localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'dist'), vscode.Uri.joinPath(context.extensionUri, 'media')],
   });
@@ -165,7 +168,7 @@ function selectionChip(ctx: EditorContextView): ChatAttachment | null {
 }
 
 export function activate(context: vscode.ExtensionContext) {
-  const output = vscode.window.createOutputChannel('AntiTox Code');
+  const output = vscode.window.createOutputChannel('Intelli');
   const log = (line: string) => output.appendLine(`${new Date().toISOString().slice(11, 19)} ${line}`);
   const cfg = () => vscode.workspace.getConfiguration('intelli');
   const folders = () => vscode.workspace.workspaceFolders ?? [];
@@ -305,7 +308,7 @@ export function activate(context: vscode.ExtensionContext) {
       if (
         !firstChoice &&
         (await vscode.window.showWarningMessage(
-          'Restart the AntiTox Code bridge to apply the agents? Running chats stop in every VS Code window.',
+          'Restart the Intelli bridge to apply the agents? Running chats stop in every VS Code window.',
           { modal: true },
           'Restart bridge',
         )) !== 'Restart bridge'
@@ -384,7 +387,7 @@ export function activate(context: vscode.ExtensionContext) {
       }
     },
     runInTerminal: (command, cwd) => {
-      if (!terminal || terminal.exitStatus !== undefined) terminal = vscode.window.createTerminal({ name: 'AntiTox Code', cwd: cwd || homeDir() });
+      if (!terminal || terminal.exitStatus !== undefined) terminal = vscode.window.createTerminal({ name: 'Intelli', cwd: cwd || homeDir() });
       terminal.show(true);
       terminal.sendText(command, false);
     },
@@ -401,6 +404,12 @@ export function activate(context: vscode.ExtensionContext) {
     pickFile: async (o) => {
       const r = await vscode.window.showOpenDialog({ canSelectFiles: true, canSelectFolders: false, canSelectMany: false, title: o.title, filters: o.filters, openLabel: 'Choose' });
       return r?.[0]?.fsPath ?? null;
+    },
+    saveBytes: async (name, data, filters) => {
+      const target = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.file(path.join(homeDir(), name)), filters });
+      if (!target) return null;
+      await vscode.workspace.fs.writeFile(target, data);
+      return target.fsPath;
     },
     choose: async (m, options) => {
       const [first, ...rest] = m.split('\n');
@@ -436,21 +445,6 @@ export function activate(context: vscode.ExtensionContext) {
         () => openFromNotification(a.conversationId),
         log,
       ),
-    crewStatus: (text, tooltip) => {
-      if (!text) {
-        crewItem?.hide();
-        return;
-      }
-      if (!crewItem) {
-        crewItem = vscode.window.createStatusBarItem('intelli.crew', vscode.StatusBarAlignment.Right, 90);
-        crewItem.name = 'AntiTox Code Crew';
-        crewItem.command = 'intelli.crew.open';
-        context.subscriptions.push(crewItem);
-      }
-      crewItem.text = `$(organization) ${text}`;
-      crewItem.tooltip = tooltip;
-      crewItem.show();
-    },
     setBadge: (count, tooltip) => {
       badge = count > 0 ? { value: count, tooltip } : undefined;
       if (sidebarView) sidebarView.badge = badge;
@@ -483,7 +477,7 @@ export function activate(context: vscode.ExtensionContext) {
   })();
 
   // projectDir: the folder open in this window (Claude's "This project" MCP servers and memory)
-  const opts = { openUrl: platform.openUrl, openFile: platform.openFile, projectDir: () => platform.workspaceFolders()[0]?.path ?? null };
+  const opts = { openUrl: platform.openUrl, openFile: platform.openFile, copy: platform.copy, projectDir: () => platform.workspaceFolders()[0]?.path ?? null };
   host = new AppHost(
     {
       AGY: new AgyBackend(bridge, kv, log, opts),
@@ -495,6 +489,8 @@ export function activate(context: vscode.ExtensionContext) {
     log,
     kv,
   );
+  // the pet's badge, reactions and glance (the bridge's attention feed + Antigravity's chat list)
+  host.attachAttention(bridge);
   void previewReady.then(() => {
     if (host && preview.port) host.preview = preview;
   });
@@ -509,40 +505,51 @@ export function activate(context: vscode.ExtensionContext) {
   const notes = new NotesStore();
   host.attachNotes(notes);
   mcp.register(notesMcp(notes));
-  mcp.register(themeMcp({ get: () => host!.getUiPrefs(), set: (p) => host!.patchUiPrefs(p) }));
+  mcp.register(themeMcp({ get: () => host!.getUiPrefs(), set: (p) => host!.patchUiPrefs(p), pictureDir: path.join(context.globalStorageUri.fsPath, 'theme_wallpapers') }));
+  // picture pets (~/.intelli/pets): Settings → Pets' packs, the Pet Store, and pet_mcp at /pet
+  const pets = new Pets();
+  host.attachPets(pets);
+  mcp.register(pets.mcp());
+  // Teams (~/.intelli/teams, the phone's Teams): members, teams, their chats; members run only in the window that
+  // serves the MCP port (setLeader below). Its status bar item replaces a notification (the user hears nothing else).
+  const teams = new TeamCore({
+    log,
+    health: (m, work) => host!.memberHealth(m, work),
+    // Settings → Teams → Growth → Import from Agent Memory: the user's global memories
+    agentMemories: async () =>
+      (await new MemoryClient(bridge).list()).memories.filter((x) => x.scope !== 'project').map((x) => ({ name: x.file.replace(/\.md$/, ''), description: x.description, text: x.text })),
+  });
+  teams.start();
+  // growth: feedback for members' next turns, lessons, the journal with Undo (every window)
+  teams.growth = createGrowth(teams);
+  // members' DMs: normal chats sent with the member's setup and hidden note (src/core/teams/dms.ts)
+  const teamDms = new TeamDms(teams, { backend: (a) => host!.agentBackend(a), mcpUrl: (p) => mcp.url(p), mcpHeaders: () => mcp.headers(), log });
+  host.attachTeams(teams, teamDms, (a) => forwardToLeader((p) => mcp.url(p), mcp.headers(), a));
+  // groups, team chats, side chats and the mailbox run only in the window that serves the MCP port (below)
+  let teamChats: TeamChats | null = null;
+  // team_mcp: members' own tools (team_info, team_note), each call acting as the member session that makes it
+  mcp.register(teamMcp(teams));
+  const teamsStatus = () => {
+    const line = teams.statusLine();
+    if (!line) {
+      teamsItem?.hide();
+      return;
+    }
+    if (!teamsItem) {
+      teamsItem = vscode.window.createStatusBarItem('intelli.teams', vscode.StatusBarAlignment.Right, 90);
+      teamsItem.name = 'Intelli Teams';
+      teamsItem.command = 'intelli.teams.open';
+      teamsItem.tooltip = 'Open the Teams page';
+      context.subscriptions.push(teamsItem);
+    }
+    teamsItem.text = `$(organization) ${line}`;
+    teamsItem.show();
+  };
+  context.subscriptions.push({ dispose: teams.onChange(teamsStatus) });
   // Jarvis (the command center): the engine runs its loops only in the process that serves the MCP port
   const jarvis = new JarvisEngine({ host: host.jarvisApi(), store: kv, log, bridge, mcp });
   host.attachJarvis(jarvis);
   mcp.register(jarvisMcp(jarvis));
-  // Crew (docs/crew/PLAN.md): bots with their own persona, tools and DMs; Group chats are its rooms (copied from
-  // ~/.intelli/groups once). crew_mcp: the bots' tools, each call acting as the bot thread that makes it
-  const crew = new CrewEngine({ mcpUrl: (p) => mcp.url(p), mcpHeaders: () => mcp.headers() });
-  host.attachCrew(crew);
-  mcp.register(crew.crew.mcp());
-  mcp.register(crew.adminMcp());
-  // Group chats (now crew rooms): the user and AI bots (any agent / model) in one room; groups_mcp sets them up
-  const groups = new RoomEngine(crew.rooms);
-  host.attachGroups(groups);
-  mcp.register(groupsMcp(groups));
-  crew.removeFromRooms = (id) => groups.removeBotEverywhere(id);
-  crew.onRoomsChanged = () => groups.refresh();
-  crew.roomReport = (roomId, botId, text) => groups.reportTurn(roomId, botId, text);
-  crew.roomNote = (roomId, text) => groups.note(roomId, text);
-  crew.onPause = (ids) => groups.pauseBots(ids);
-  // editor events for automations (saves, problems, failed tasks / tests / commands, git, files)
-  watchEditorForCrew(context, () => crew.automations, log);
-  crew.roomPost = (roomId, botId, text, label) => groups.postAs(roomId, botId, text, label);
-  crew.roomsHook = {
-    create: (i) => groups.create(i),
-    addMember: (r, b) => void groups.addMember(r, b),
-    update: (r, d) => groups.update(r, d),
-    remove: (r) => groups.remove(r),
-    post: (r, t) => groups.post(r, t),
-    busy: (r) => groups.summaries().find((x) => x.id === r)?.active ?? false,
-    transcript: (r, n) => groups.readTranscript(r, n),
-    pause: (r) => groups.pause(r),
-    lines: (r) => groups.find(r)?.messages.map((x) => ({ from: x.from, name: x.name, text: x.text })) ?? [],
-  };
   // Agent memory: memories and chat history the bridge keeps for every agent (Settings → Agents → Agent memory)
   host.attachMemory(new AgentMemory({ bridge, store: kv, log }));
   // custom Intelli plugins: /mcp?extension=<id>, /extension_developer, settings, `/plu:` (workers run in the port owner)
@@ -581,6 +588,8 @@ export function activate(context: vscode.ExtensionContext) {
   void mcp.start().then((bound) => {
     jarvis.setLeader(bound);
     plugins.setLeader(bound);
+    teams.setLeader(bound);
+    if (bound) teamChats = attachChats(teams, teamDms, { backend: (a) => host!.agentBackend(a), mcpUrl: (p) => mcp.url(p), mcpHeaders: () => mcp.headers(), log });
     if (bound) void browserBridge.start();
   });
 
@@ -663,16 +672,16 @@ export function activate(context: vscode.ExtensionContext) {
       },
       { webviewOptions: { retainContextWhenHidden: true } },
     ),
-    vscode.commands.registerCommand('intelli.crew.open', async () => {
-      await vscode.commands.executeCommand('intelli.chat.focus');
-      host?.openCrew();
-    }),
     vscode.commands.registerCommand('intelli.newChat', () => {
       if (sidebarViewId) host?.newChat(sidebarViewId);
       else void vscode.commands.executeCommand('intelli.chat.focus');
     }),
     vscode.commands.registerCommand('intelli.openInEditor', () => {
       openChatPanel(context, sidebarViewId ? (host?.viewConversation(sidebarViewId) ?? null) : null);
+    }),
+    vscode.commands.registerCommand('intelli.teams.open', async () => {
+      // the status bar item: with something waiting, the Needs-you sheet opens on top
+      await deliver({ type: 'teamsShow', memberId: null, needs: teams.db.openNeeds().length > 0 });
     }),
     vscode.commands.registerCommand('intelli.focus', async () => {
       await deliver({ type: 'focusComposer' });
@@ -686,6 +695,8 @@ export function activate(context: vscode.ExtensionContext) {
       host?.reconnect();
     }),
     vscode.commands.registerCommand('intelli.showLogs', () => output.show()),
+    // this window stops running members (its turns already running finish on their own)
+    { dispose: () => teamChats?.detach() },
     { dispose: () => mcp.stop() },
     { dispose: () => preview.stop() },
     { dispose: () => browserBridge.stop() },

@@ -36,8 +36,10 @@ const kv: KeyValueStore = { get: <T>(k: string) => mem.get(k) as T | undefined, 
 
 const bridge = new BridgeManager({
   binPath: path.join(ROOT, 'bin', 'intelli-bridge-linux-x64'),
-  port: 1244,
-  hubPort: 1245,
+  // INTELLI_BRIDGE_PORT / INTELLI_HUB_PORT: a test bridge (1254 / 1255) instead of the user's running one, which a newer
+  // bridge binary here would restart (cutting the user's own chats)
+  port: Number(process.env.INTELLI_BRIDGE_PORT) || 1244,
+  hubPort: Number(process.env.INTELLI_HUB_PORT) || 1245,
   workspaceDir: SCRATCH_WS,
   logFile: path.join(os.homedir(), '.intelli-vscode-dev', 'bridge.log'),
   log,

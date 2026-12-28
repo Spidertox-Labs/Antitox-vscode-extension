@@ -8,11 +8,13 @@ import { WorkingSpinner } from './WorkingSpinner';
 import { AgentSetupPrompt as SetupCard, notInstalledText } from './AgentSetup';
 import { JarvisChatWelcome, JarvisEventCard } from './JarvisCommand';
 import { jarvisDraft } from '../state/jarvis';
-import { agentNeed, installAgent, openSetupPage, signInAgent } from '../state/agentSetup';
+import { agentNeed, cancelSignIn, installAgent, openSetupPage, reopenSignIn, signInAgent } from '../state/agentSetup';
 import { AgentMark, AgentPicker } from './AgentStatus';
 import { Fade, Icon } from '../ui/primitives';
 import { fontScale } from '../theme';
 import { agentAccent, agentLabel, dayKey, dayLabel, shortModelName, stateColor } from '../util/format';
+import { TeamMemberPickerRow } from '../teams/MemberStrip';
+import { callItems, VoiceCallMarker, type CallItem } from '../voice/Transcript';
 
 /** The top bar draws its bottom line when the chat is scrolled under it. */
 export const [feedScrolled, setFeedScrolled] = createSignal(false);
@@ -23,7 +25,7 @@ const scrollCache = new Map<string, { top: number; atBottom: boolean }>();
 
 const msgOf = (id: string): ChatMessage | undefined => messages[id] ?? state.chat.pending.find((m) => m.id === id);
 
-const { feedIds, lastMsg, isRunning } = createRoot(() => {
+const { feedIds, lastMsg, isRunning, promptIds } = createRoot(() => {
   /** Every message id the feed shows: the host's order, then prompts sent from here that it has not listed yet. */
   const feedIds = createMemo(() => [...state.chat.order, ...state.chat.pending.map((m) => m.id)]);
   const lastMsg = createMemo(() => {
@@ -41,12 +43,41 @@ const { feedIds, lastMsg, isRunning } = createRoot(() => {
   const isRunning = createMemo(
     () => state.chat.isStreaming || !!lastMsg()?.isStreaming || state.chat.pending.length > 0 || awaitingReply(),
   );
-  return { feedIds, lastMsg, isRunning };
+  /** The user's prompts among them, oldest first (the Prompts chip and arrows). */
+  const promptIds = createMemo(() => feedIds().filter((id) => msgOf(id)?.role === 'USER'));
+  return { feedIds, lastMsg, isRunning, promptIds };
 });
-export { isRunning };
+export { isRunning, promptIds, msgOf };
+
+// ---- prompt navigation (PromptNavigator.kt): the feed on screen jumps and tells where its top is
+
+/** Where the top of the chat is among its prompts: [current] 1-based (0 = before the first), and the ids to jump to. */
+export interface PromptPosition {
+  current: number;
+  total: number;
+  previous: string | null;
+  next: string | null;
+}
+interface FeedNav {
+  jumpTo(id: string): void;
+  position(): PromptPosition;
+}
+let feedNav: FeedNav | null = null;
+/** Jumps the chat to a message (its start at the top); follow-the-reply pauses until the user is back at the end. */
+export function jumpToMessage(id: string) {
+  feedNav?.jumpTo(id);
+}
+export function promptPosition(): PromptPosition {
+  return feedNav?.position() ?? { current: 0, total: promptIds().length, previous: null, next: null };
+}
+/** The previous / next prompt arrows over the chat (a jump from the list turns them on). */
+export const [promptArrowsOn, setPromptArrowsOn] = createSignal(false);
+/** The list of the user's prompts (the Prompts chip, or the arrows' count). */
+export const [promptListOpen, setPromptListOpen] = createSignal(false);
 
 export function Feed() {
-  const hasMessages = () => feedIds().length > 0;
+  // (a voice call in a new chat shows its line before the first message comes)
+  const hasMessages = () => feedIds().length > 0 || callItems().length > 0;
   return (
     <Switch>
       <Match when={!hasMessages() && state.chat.error && state.chat.conversationId}>
@@ -74,10 +105,33 @@ function FeedList() {
   const [atTop, setAtTop] = createSignal(true);
   const [showButton, setShowButton] = createSignal(false);
   const [direction, setDirection] = createSignal<'up' | 'down'>('down');
+  // the arrows' position is worked out again on scroll (only while they are on screen)
+  const [navTick, setNavTick] = createSignal(0);
 
   const visibleIds = createMemo(() => {
     const ids = feedIds();
     return ids.length > limit() ? ids.slice(ids.length - limit()) : ids;
+  });
+
+  // voice calls (ChatFeedCache.buildFeedItems' addCall): each before the first message after its start, the rest at
+  // the end
+  const calls = createMemo(() => {
+    const before = new Map<string, CallItem[]>();
+    const end: CallItem[] = [];
+    const items = callItems();
+    if (!items.length) return { before, end };
+    let i = 0;
+    for (const id of feedIds()) {
+      const m = msgOf(id);
+      if (!m) continue;
+      while (i < items.length && items[i].startedAt <= m.createdAt) {
+        const l = before.get(id) ?? [];
+        l.push(items[i++]);
+        before.set(id, l);
+      }
+    }
+    while (i < items.length) end.push(items[i++]);
+    return { before, end };
   });
 
   // dividers (ChatFeedCache.buildFeedItems with dividers = true): a new day / an hour's gap before a prompt, and
@@ -179,6 +233,7 @@ function FeedList() {
     }
     lastTop = top;
     measure();
+    if (promptArrowsOn()) setNavTick((n) => n + 1);
     // older messages come in as the top gets near
     if (top < 300 && limit() < feedIds().length) {
       setLimit((l) => l + WINDOW);
@@ -211,6 +266,66 @@ function FeedList() {
     });
   });
   onCleanup(() => clearTimeout(hideTimer));
+
+  // ---- prompt navigation
+  /** A message row's top relative to the top of the chat's view (null: not rendered, older than the window). */
+  const rowTop = (id: string): number | null => {
+    const el = content.querySelector<HTMLElement>(`[data-msg-id="${CSS.escape(id)}"]`);
+    return el ? el.getBoundingClientRect().top - scroller.getBoundingClientRect().top : null;
+  };
+  const jumpTo = (id: string) => {
+    const ids = feedIds();
+    const idx = ids.indexOf(id);
+    if (idx < 0) return;
+    batch(() => {
+      // a jump pauses follow-the-reply (released when the user is back at the end, see measure)
+      setFollow(false);
+      if (ids.length - idx > limit()) setLimit(ids.length - idx + 2);
+    });
+    settleUntil = 0;
+    // rows above may still settle their height (content-visibility placeholders): place it again for a few frames
+    let tries = 0;
+    const place = () => {
+      const top = rowTop(id);
+      if (top != null && Math.abs(top - 8) > 2) scroller.scrollTop += top - 8;
+      measure();
+      setNavTick((n) => n + 1);
+      if (++tries < 4) requestAnimationFrame(place);
+    };
+    // now (the rows are in the DOM once the batch above ran), then again on the next frames
+    place();
+  };
+  const position = (): PromptPosition => {
+    const ids = promptIds();
+    // prompts at or above the top of the view (a prompt older than the rendered window is above it)
+    let current = 0;
+    while (current < ids.length && (rowTop(ids[current]) ?? -Infinity) <= 12) current++;
+    const next = current < ids.length ? ids[current] : null;
+    // the prompt being read scrolled partly away: "previous" brings back its start, else the one before it
+    let previous: string | null = null;
+    if (current >= 1) {
+      const top = rowTop(ids[current - 1]) ?? -Infinity;
+      previous = top < -4 ? ids[current - 1] : current >= 2 ? ids[current - 2] : null;
+    }
+    return { current, total: ids.length, previous, next };
+  };
+  onMount(() => {
+    feedNav = { jumpTo, position };
+    onCleanup(() => {
+      if (feedNav?.jumpTo === jumpTo) feedNav = null;
+    });
+  });
+  // the arrows close once the user is back at the end of the chat (after having left it)
+  let leftEnd = false;
+  createEffect(() => {
+    if (!promptArrowsOn()) {
+      leftEnd = false;
+      return;
+    }
+    if (!atBottom()) leftEnd = true;
+    else if (leftEnd) setPromptArrowsOn(false);
+  });
+  const arrowPos = createMemo(() => (navTick(), promptArrowsOn() ? position() : null));
 
   // the user sent a message: jump to the end and follow again
   createEffect(
@@ -260,11 +375,13 @@ function FeedList() {
           <For each={visibleIds()}>
             {(id, i) => (
               <>
+                <For each={calls().before.get(id) ?? []}>{(c) => <VoiceCallMarker item={c} />}</For>
                 <For each={dividers().get(id) ?? []}>{(label) => <WaveDivider label={label} />}</For>
                 <MessageItem id={id} recent={i() >= visibleIds().length - RECENT} />
               </>
             )}
           </For>
+          <For each={calls().end}>{(c) => <VoiceCallMarker item={c} />}</For>
           <Show when={showWorking()}>
             <WorkingSpinner
               color={agentAccent(state.chat.agent)}
@@ -275,6 +392,25 @@ function FeedList() {
           <div class="feed-bottom" />
         </div>
       </div>
+      {/* previous / next prompt (PromptNavigator.kt PromptArrows) */}
+      <Show when={arrowPos()}>
+        {(p) => (
+          <div class="prompt-arrows" role="toolbar" aria-label="Prompts">
+            <button class="pa-btn" disabled={!p().previous} title="Previous prompt" onClick={() => p().previous && jumpTo(p().previous!)}>
+              <Icon name="chevron_up" size={20} />
+            </button>
+            <button class="pa-count" title="Your prompts" aria-label={`Prompt ${Math.max(1, p().current)} of ${p().total}`} onClick={() => setPromptListOpen(true)}>
+              {p().total ? Math.max(1, p().current) : 0}/{p().total}
+            </button>
+            <button class="pa-btn" disabled={!p().next} title="Next prompt" onClick={() => p().next && jumpTo(p().next!)}>
+              <Icon name="chevron_down" size={20} />
+            </button>
+            <button class="pa-btn pa-close" title="Close prompt arrows" onClick={() => setPromptArrowsOn(false)}>
+              <Icon name="close" size={15} />
+            </button>
+          </div>
+        )}
+      </Show>
       <Fade when={(showUp() || showDown()) && feedIds().length > 1} class="scroll-btn-wrap" scale={0.8}>
         <button class="scroll-btn" onClick={jump} title={showUp() ? 'Jump to Top' : 'Jump to Bottom'}>
           <Icon name={showUp() ? 'chevron_up' : 'chevron_down'} size={22} color="var(--primary)" />
@@ -303,7 +439,7 @@ function MessageItem(props: { id: string; recent: boolean }) {
   return (
     <Show when={m()}>
       {(msg) => (
-        <div class="msg" classList={{ cv: !props.recent }}>
+        <div class="msg" classList={{ cv: !props.recent }} data-msg-id={props.id}>
           <Switch>
             {/* Jarvis' news to a Jarvis chat: the app's event card instead of a user bubble */}
             <Match when={msg().role === 'USER' && msg().jarvisEvents?.length}>
@@ -339,11 +475,8 @@ function EmptyChat() {
   return (
     <div class="empty-scroll">
       <div class="empty">
-        <Show when={fresh()}>
-          <div class="agent-picker-box">
-            <AgentPicker selected={agent()} agents={enabledAgents()} onSelect={pickAgent} />
-          </div>
-        </Show>
+        {/* the greeting or setup card centred in the space above the agent picker (CenteredAbovePinnedLast) */}
+        <div class="empty-main">
         <Show
           when={notReady()}
           fallback={
@@ -362,6 +495,15 @@ function EmptyChat() {
           }
         >
           <AgentNotReady />
+        </Show>
+        </div>
+        {/* pinned at the bottom: it stays put when the card above changes */}
+        <Show when={fresh()}>
+          <div class="agent-picker-box">
+            <AgentPicker selected={agent()} agents={enabledAgents()} onSelect={pickAgent} />
+            {/* Teams: "or chat with a team member" (a face makes this chat that member's new chat) */}
+            <TeamMemberPickerRow />
+          </div>
         </Show>
       </div>
     </div>
@@ -418,6 +560,27 @@ function AgentNotReady() {
             />
           );
         })()}
+      </Match>
+      {/* a sign-in under way (started here or in Settings): its progress in place. Claude's shows in its dialog. */}
+      <Match when={agentNeed(s()) === 'signIn' && agent() !== 'CLAUDE' && s()?.signIn}>
+        {(p) => (
+          <SetupCard
+            agent={agent()}
+            title="Finish signing in in your browser."
+            text={
+              p().code
+                ? `Enter this code on the sign-in page: ${p().code}`
+                : agent() === 'AGY'
+                  ? 'Sign in with your Google account in the browser that opened. This chat continues once you are signed in.'
+                  : 'Sign in with your ChatGPT account in the browser that opened. This chat continues once you are signed in.'
+            }
+            actionLabel="Open sign-in page"
+            onAction={() => reopenSignIn(agent())}
+            secondaryLabel="Cancel sign-in"
+            onSecondary={() => cancelSignIn(agent())}
+            statusColor="#F59E0B"
+          />
+        )}
       </Match>
       <Match when={agentNeed(s()) === 'signIn'}>
         <SetupCard

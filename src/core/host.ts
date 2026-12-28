@@ -4,29 +4,41 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import type { AgentKind, ChatAttachment, ChatMessage, Conversation } from '../../shared/model';
-import type { ChatPatch, ChatSearchHit, EditorContextView, FileSuggestion, HostToView, ProjectView, SettingItem, SettingsPage, SettingsSection, UiPrefs, ViewToHost, WorkspaceFolder } from '../../shared/protocol';
+import type { ChatPatch, ChatSearchHit, EditorContextView, FileSuggestion, HostToView, ProjectView, SettingItem, SettingsIndexEntry, SettingsPage, SettingsSection, UiPrefs, ViewToHost, WorkspaceFolder } from '../../shared/protocol';
 import path from 'node:path';
 import { HostSettings } from './settings';
 import { ChatNotifier, type ChatAlert } from './notifications';
 import { absPath, baseName, expandHome, folderKey, pathToUri, tildePath, uriToPath } from './paths';
 import type { NotesStore } from './mcp/notes';
 import type { JarvisHooks, JarvisHostApi } from './jarvis/types';
-import type { GroupsHooks } from './crew/rooms/types';
 import type { BrowserHooks } from './browser/settings';
 import type { PluginHooks } from './plugins/types';
 import type { MemoryHooks } from './memory/types';
 import { selectionBlock } from './text';
-import { defaultCliPaths } from './bridge/BridgeManager';
+import { defaultCliPaths, type BridgeManager } from './bridge/BridgeManager';
+import { AttentionFeed } from './attention';
+import type { AgyBackend } from './agy/AgyBackend';
 import type { PreviewServer } from './preview/server';
 import type { PhoneAccess } from './phone';
-import type { AgentBackend, ChatState, KeyValueStore, Logger, SendRequest } from './types';
+import type { TeamCore } from './teams/TeamCore';
+import type { TeamDms } from './teams/dms';
+import { transcriptOf } from './teams/run/turnNotes';
+import * as Share from './teams/share/teamShare';
+import { buildSettingsIndex } from './settingsIndex';
+import type { Member, MemberHealthView, TeamsAction } from './teams/models';
+import type { AgentBackend, ChatState, HiddenPlacement, KeyValueStore, Logger, SendRequest } from './types';
 import { RenderBundle } from './render/bundle';
 import { stemAction, stemChange, stemSettingsPage } from './render/settings';
 import { EgmManager } from './egm/manager';
 import { egmAction, egmChange, egmGuide, egmPage, egmRootItem } from './egm/settings';
 import { setupChatRequest, slashFolderOf } from './skills';
 import { checkpoints, CheckpointsHost, isCheckpointPage } from './checkpoints';
-import type { CrewEngine } from './crew/engine';
+import type { Pets } from './pets';
+import { decodePng } from './pets/codec/png';
+import type { Rgba } from './pets/codec/image';
+import { PackError } from '../../shared/petPack';
+import { VoiceHost } from './agy/voice/VoiceHost';
+import type { VoiceAction } from '../../shared/voice';
 
 /** What the embedding environment (VS Code or the dev server) provides. */
 const IMAGE_MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp' };
@@ -81,16 +93,16 @@ export interface Platform {
   downloadUrl?(url: string, name: string): Promise<void>;
   /** File chooser (absolute path, or null when cancelled); `filters` = label → extensions. */
   pickFile?(opts: { title?: string; filters?: Record<string, string[]> }): Promise<string | null>;
+  /** Saves bytes with a save dialog (a pet pack's zip): the saved path, or null when cancelled. */
+  saveBytes?(suggestedName: string, data: Uint8Array, filters?: Record<string, string[]>): Promise<string | null>;
   /** A modal choice between buttons: the picked label, undefined when cancelled. */
   choose?(message: string, options: string[]): Promise<string | undefined>;
   /** A system notification (VS Code toast), optionally with one action button. */
   notify?(message: string, action?: { label: string; run: () => void }): void;
-  /** The Crew's status bar item ("Crew: 2 working · 1 needs you"); null = hide it. Clicking it opens the Crew. */
-  crewStatus?(text: string | null, tooltip: string): void;
   /** The VS Code window has the focus (absent = always). */
   windowFocused?(): boolean;
-  /** A chat alert as a VS Code pop-up; [open] shows the chat (its "Open" button). */
-  chatAlert?(alert: ChatAlert, open: () => void): void;
+  /** A chat alert as a VS Code pop-up; [open] shows the chat (its "Open" button; [viewId]: the view where it was pressed). */
+  chatAlert?(alert: ChatAlert, open: (viewId?: string) => void): void;
   /** A chat alert as a desktop notification (a click opens the chat); false when it could not be shown. */
   systemAlert?(alert: ChatAlert): Promise<boolean>;
   /** Why desktop notifications cannot be shown here (null = they can; absent = never). */
@@ -110,6 +122,18 @@ export interface ViewPort {
   isVisible?(): boolean;
   /** Brings the view to the front. */
   reveal?(): void;
+}
+
+/** A settings page one platform adds (see AppHost.attachSettingsAddon). */
+export interface SettingsAddon {
+  /** Its page id (also the id of its row on the root). */
+  id: string;
+  rootItem(): SettingItem;
+  page(): Promise<SettingsPage>;
+  /** A setting on its page changed (throws to show an error). */
+  change(id: string, value: unknown): boolean;
+  /** A button on its page: the message to show, or null. */
+  action(id: string): Promise<string | null>;
 }
 
 interface ViewState {
@@ -144,6 +168,8 @@ export class AppHost {
   private egm: EgmManager;
   /** Project checkpoints (src/core/checkpoints): the chats' restore points, the restore sheet, Settings → Project checkpoints. */
   private checkpoints: CheckpointsHost;
+  /** Antigravity voice calls (src/core/agy/voice): one call at a time in this window. */
+  private voice: VoiceHost;
 
   constructor(
     private backends: Partial<Record<AgentKind, AgentBackend>>,
@@ -190,7 +216,7 @@ export class AppHost {
       windowFocused: () => this.platform.windowFocused?.() ?? true,
       prefs: () => this.settings.notifyPrefs(),
       system: platform.systemAlert && ((a) => (platform.systemAlertUnavailable?.() ? Promise.resolve(false) : platform.systemAlert!(a))),
-      inApp: platform.chatAlert && ((a) => platform.chatAlert!(a, () => this.revealChat(a.conversationId))),
+      inApp: platform.chatAlert && ((a) => platform.chatAlert!(a, (viewId) => this.revealChat(a.conversationId, viewId))),
       setBadge: platform.setBadge && ((n, tip) => platform.setBadge!(n, tip)),
       log,
     });
@@ -198,6 +224,8 @@ export class AppHost {
       if (!b) continue;
       this.unsubs.push(
         b.onChange((what) => {
+          // (members' health follows their agents)
+          if (what === 'status' || what === 'models') this.teams?.bump();
           if (what === 'status') this.broadcast({ type: 'agents', agents: this.agentStatuses() });
           else if (what === 'conversations') this.broadcast({ type: 'conversations', conversations: this.allConversations() });
           else if (what === 'models') this.broadcast({ type: 'models', state: b.models() });
@@ -214,6 +242,17 @@ export class AppHost {
       b.setNotifier?.((level, message) => this.broadcast({ type: 'toast', level, message }));
       if (this.isEnabled(b.kind)) b.start();
     }
+    this.voice = new VoiceHost({
+      agy: () => this.backendFor('AGY') as AgyBackend | undefined,
+      store,
+      log,
+      broadcast: (msg) => this.broadcast(msg),
+      // the voice agent moved the call to a chat it started: the views showing the call's chat go there
+      moveViews: (from, to) => {
+        for (const v of this.views.values()) if (v.conversationId === from) this.show(v, to, 'AGY');
+      },
+    });
+    this.voice.attach(this.backends.AGY as AgyBackend | undefined);
   }
 
   /** Starts the bridge again after the drawer's ⏻ (Reconnect, or the view opened again) and retries every agent. */
@@ -240,17 +279,65 @@ export class AppHost {
     return false;
   }
 
+  // ------------------------------------------------------------------ the pet's attention feed
+
+  private attention: AttentionFeed | null = null;
+  private attentionTimer: NodeJS.Timeout | null = null;
+
+  /** Follows what every chat needs the user for (the pet's badge, reactions and glance); never a notification. */
+  attachAttention(bridge: BridgeManager) {
+    if (this.attention) return;
+    this.attention = new AttentionFeed({
+      bridge,
+      agy: () => this.backends.AGY as AgyBackend | undefined,
+      onChange: () => {
+        // a burst of steps is one message
+        if (this.attentionTimer) return;
+        this.attentionTimer = setTimeout(() => {
+          this.attentionTimer = null;
+          this.broadcast({ type: 'attention', chats: this.attention?.chats() ?? [] });
+        }, 250);
+      },
+      log: this.log,
+    });
+    this.attention.start();
+  }
+
+  /** Stops a chat that may not be open anywhere: it is followed for a moment so its own stop works (Jarvis' driver). */
+  private async stopAnywhere(agent: AgentKind, id: string) {
+    const b = this.backendFor(agent);
+    if (!b) return;
+    let unsub: () => void = () => undefined;
+    const loaded = new Promise<void>((res) => {
+      unsub = b.subscribe(id, (st) => {
+        if (!st.isLoading) res();
+      });
+    });
+    await Promise.race([loaded, new Promise((r) => setTimeout(r, 3000))]);
+    try {
+      await b.stop(id);
+    } finally {
+      setTimeout(unsub, 30_000);
+    }
+  }
+
   /** Window focus or a view's visibility changed: chats now on screen are read. */
   attentionChanged() {
     this.notifier.seen();
   }
 
-  /** A notification was clicked: show the chat (the view that has it, else the side bar, else an editor tab). */
-  revealChat(conversationId: string) {
+  /**
+   * A notification was clicked: show the chat (the view that has it, else the side bar, else an editor tab). [viewId]:
+   * the view where it was clicked; a browser tab (intelli-web) shows the chat itself instead of opening another tab.
+   */
+  revealChat(conversationId: string, viewId?: string) {
     if (!conversationId) return;
     const views = [...this.views.values()];
     const showing = views.find((v) => v.conversationId === conversationId && v.port.reveal);
-    if (showing) {
+    const asked = viewId ? this.views.get(viewId) : undefined;
+    if (asked && asked.port.kind === 'browser') {
+      if (asked.conversationId !== conversationId) this.show(asked, conversationId, this.agentOf(conversationId) ?? asked.agent);
+    } else if (showing) {
       showing.port.reveal!();
     } else {
       const side = views.find((v) => v.port.kind === 'sidebar');
@@ -283,6 +370,169 @@ export class AppHost {
     store.onChange((all) => this.broadcast({ type: 'notes', notes: all }));
   }
 
+  // ------------------------------------------------------------------ picture pets (src/core/pets)
+
+  private pets: Pets | null = null;
+  /** Views showing the Pet Store: they get its state on every change. */
+  private petStoreViews = new Set<string>();
+  private petStoreTimer: NodeJS.Timeout | null = null;
+  /** SVG frames (pet_create) waiting for a view to draw them. */
+  private rasterWaits = new Map<string, { resolve: (img: Rgba) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
+
+  /** Picture pets: the packs (Settings → Pets), the Pet Store, and what pet_mcp needs from the views. */
+  attachPets(p: Pets) {
+    this.pets = p;
+    p.bind({
+      prefs: () => this.getUiPrefs(),
+      patchPrefs: (patch) => this.patchUiPrefs(patch),
+      play: (what, ms) => {
+        if (!this.views.size) return false;
+        this.broadcast({ type: 'petPlay', what, ms });
+        return this.uiPrefs().gemmyEnabled !== false;
+      },
+      rasterize: (svg, width, height) => this.rasterize(svg, width, height),
+    });
+    p.packs.onChange((packs) => {
+      this.broadcast({ type: 'petPacks', packs });
+      this.postPetStore();
+    });
+    p.store.onChange(() => this.postPetStore());
+    // another VS Code window may serve pet_mcp: its packs show here too
+    p.packs.watch();
+  }
+
+  /** The Pet Store's state to the views that show it (download progress ticks are batched). */
+  private postPetStore() {
+    if (!this.pets || !this.petStoreViews.size || this.petStoreTimer) return;
+    this.petStoreTimer = setTimeout(() => {
+      this.petStoreTimer = null;
+      if (!this.pets) return;
+      const store = this.pets.store.view();
+      for (const id of this.petStoreViews) this.views.get(id)?.port.post({ type: 'petStore', store });
+    }, 120);
+  }
+
+  /** An open view draws [svg] at width × height (the first answer wins); no answer in 10 s is an error. */
+  private rasterize(svg: string, width: number, height: number): Promise<Rgba> {
+    if (!this.views.size) {
+      return Promise.reject(new PackError('frames', 'SVG frames are drawn by an open Intelli view and none is open: open Intelli, or send PNG frames or pixel text'));
+    }
+    const reqId = randomUUID();
+    return new Promise<Rgba>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.rasterWaits.delete(reqId);
+        reject(new PackError('frames', 'no Intelli view drew the SVG frame within 10 s: open Intelli, or send PNG frames or pixel text'));
+      }, 10_000);
+      this.rasterWaits.set(reqId, { resolve, reject, timer });
+      this.broadcast({ type: 'petRasterize', reqId, svg, width, height });
+    });
+  }
+
+  private rasterized(reqId: string, dataUrl: string | null, error?: string) {
+    const w = this.rasterWaits.get(reqId);
+    if (!w) return;
+    this.rasterWaits.delete(reqId);
+    clearTimeout(w.timer);
+    const m = dataUrl ? /^data:image\/png;base64,(.*)$/s.exec(dataUrl) : null;
+    if (!m) {
+      w.reject(new PackError('frames', `an SVG frame could not be drawn: ${error || 'the view sent no picture'}`));
+      return;
+    }
+    try {
+      w.resolve(decodePng(Buffer.from(m[1], 'base64'), { maxSide: 4096 }));
+    } catch (e) {
+      w.reject(new PackError('frames', `an SVG frame could not be drawn: ${e instanceof Error ? e.message : String(e)}`));
+    }
+  }
+
+  /** Settings → Pets: import a zip, export a pack, delete one. */
+  private async petPackAction(v: ViewState, action: 'import' | 'export' | 'delete', id?: string) {
+    const pets = this.pets;
+    if (!pets) throw new Error('Picture pets are not available here');
+    const explain = (e: unknown) => (e instanceof PackError ? `${e.code}: ${e.detail}` : e instanceof Error ? e.message : String(e));
+    if (action === 'import') {
+      if (!this.platform.pickFile) throw new Error('Importing a pack is not available here');
+      const file = await this.platform.pickFile({ title: 'Import a pet pack', filters: { 'Pet pack (.zip)': ['zip'] } });
+      if (!file) {
+        v.port.post({ type: 'petImported', id: null });
+        return;
+      }
+      try {
+        // the view shows the result (stats, notes, Use), as the app's dialog does
+        const r = await pets.packs.importZip(file);
+        v.port.post({ type: 'petImported', id: r.info.id });
+      } catch (e) {
+        v.port.post({ type: 'petImported', id: null });
+        this.toast(v, 'error', `Could not import the pack: ${explain(e)}`);
+      }
+      return;
+    }
+    const info = id ? pets.packs.info(id) : undefined;
+    if (!id || !info) throw new Error(`No pack "${id ?? ''}"`);
+    if (action === 'export') {
+      if (!this.platform.saveBytes) throw new Error('Exporting a pack is not available here');
+      const saved = await this.platform.saveBytes(`${id}.zip`, pets.packs.exportZip(id), { 'Pet pack (.zip)': ['zip'] });
+      if (saved) this.toast(v, 'info', `Saved ${baseName(saved)}`);
+      return;
+    }
+    if (!(await this.platform.confirm(`Delete ${info.name}? It is removed from this computer. A zip you exported stays.`, 'Delete'))) return;
+    await pets.deletePack(id);
+  }
+
+  /** The Pet Store page. */
+  private async petStoreAction(v: ViewState, action: 'open' | 'close' | 'refresh' | 'install' | 'addSource' | 'removeSource' | 'picture', key?: string, link?: string) {
+    const pets = this.pets;
+    if (!pets) throw new Error('The Pet Store is not available here');
+    const store = pets.store;
+    const send = () => v.port.post({ type: 'petStore', store: store.view() });
+    switch (action) {
+      case 'open':
+        this.petStoreViews.add(v.id);
+        send();
+        // the app reads the lists each time the store opens; a quick reopen uses the last ones
+        if (store.age() > 2 * 60_000) await store.refresh();
+        return;
+      case 'close':
+        this.petStoreViews.delete(v.id);
+        return;
+      case 'refresh':
+        await store.refresh();
+        send();
+        return;
+      case 'install': {
+        const e = store.all().find((x) => `${x.source.key}#${x.id}` === key);
+        if (!e) throw new Error('That pet is not in the store lists any more: refresh and try again');
+        try {
+          const r = await store.install(e, pets.tmpDir);
+          this.toast(v, 'info', `${r.info.name} is ready`);
+        } catch (x) {
+          this.toast(v, 'error', `Could not get it: ${x instanceof PackError ? `${x.code}: ${x.detail}` : x instanceof Error ? x.message : String(x)}`);
+        }
+        return;
+      }
+      case 'addSource':
+        try {
+          await store.addSource(link ?? '');
+          send();
+        } catch (x) {
+          // the add dialog shows the reason it finds under the link it sent
+          const view = store.view();
+          v.port.post({ type: 'petStore', store: { ...view, errors: { ...view.errors, [(link ?? '').trim()]: x instanceof Error ? x.message : String(x) } } });
+        }
+        return;
+      case 'removeSource':
+        if (key) store.removeSource(key);
+        send();
+        return;
+      case 'picture': {
+        const e = store.all().find((x) => `${x.source.key}#${x.id}` === key);
+        if (!e?.previewUrl) return;
+        v.port.post({ type: 'petStorePicture', previewUrl: e.previewUrl, dataUrl: await store.picture(e) });
+        return;
+      }
+    }
+  }
+
   // ------------------------------------------------------------------ Jarvis (src/core/jarvis): hooks both ways
 
   private jarvis: JarvisHooks | null = null;
@@ -295,12 +545,86 @@ export class AppHost {
 
   private phone: PhoneAccess | null = null;
 
+  // ------------------------------------------------------------------ settings pages one platform adds
+
+  private addons: SettingsAddon[] = [];
+
+  /**
+   * A settings page only one platform has (intelli-web: Git commit generator): a row on the settings root, its page,
+   * its changes and buttons. Returns what to call when the add-on's status changed (its page is drawn again).
+   */
+  attachSettingsAddon(a: SettingsAddon): () => void {
+    this.addons.push(a);
+    return () => {
+      for (const v of this.views.values()) if (v.settingsPage === 'root' || v.settingsPage === a.id) void this.postSettings(v);
+    };
+  }
+
   /** Settings → Connect phone (page 'phone'): the Intelli app on a phone uses this PC's agents. */
   attachPhone(p: PhoneAccess) {
     this.phone = p;
     p.onChange(() => {
       for (const v of this.views.values()) if (v.settingsPage === 'root' || v.settingsPage === 'phone') void this.postSettings(v);
     });
+  }
+
+  // ------------------------------------------------------------------ Teams (src/core/teams)
+
+  private teams: TeamCore | null = null;
+  private teamDms: TeamDms | null = null;
+  /** Another window runs members: its chat actions go there (src/core/teams/chats forwardToLeader). */
+  private teamsForward: ((a: TeamsAction) => Promise<{ ok: boolean; id?: string | null; error?: string | null; text?: string | null }>) | null = null;
+  /** The member chats the list knew last time (a change re-sends the chat list). */
+  private teamChatsKey = '';
+
+  /** Teams: every change reaches the open views (their Teams page, the drawer's badge, member chats in the list). */
+  attachTeams(core: TeamCore, dms: TeamDms, forward?: (a: TeamsAction) => Promise<{ ok: boolean; id?: string | null; error?: string | null; text?: string | null }>) {
+    this.teams = core;
+    this.teamDms = dms;
+    this.teamsForward = forward ?? null;
+    this.unsubs.push(
+      core.onChange(() => {
+        this.broadcast({ type: 'teams', snap: core.snapshot() });
+        // a new DM, a renamed / deleted member: the chat list draws member chats differently
+        const key = JSON.stringify([[...core.db.listedMembers()], core.members.map((m) => [m.id, m.name, m.look])]);
+        if (key !== this.teamChatsKey) {
+          this.teamChatsKey = key;
+          this.broadcast({ type: 'conversations', conversations: this.allConversations() });
+        }
+      }),
+    );
+  }
+
+  /**
+   * Can this member work right now? (the app's MemberHealth.check, from the agents' own states, so it costs nothing):
+   * the reason names what is wrong and the fix the UI offers.
+   */
+  memberHealth(m: Member, work = false): MemberHealthView {
+    const agent = m.agent as AgentKind;
+    const names: Record<string, string> = { CLAUDE: 'Claude Code', CODEX: 'Codex', OPENCODE: 'OpenCode', AGY: 'Antigravity' };
+    const name = names[agent] ?? agent;
+    const choice = work ? (m.work ?? m.talk) : m.talk;
+    const bad = (reason: string, fix: MemberHealthView['fix']): MemberHealthView => ({ ok: false, reason, fix, model: choice.model, onBackup: false, effort: choice.effort });
+    const b = this.backends[agent];
+    if (!b) return bad(`${name} is not on this computer`, 'NONE');
+    if (!this.isEnabled(agent)) return bad(`${name} is turned off`, 'TURN_ON_AGENT');
+    const st = b.status();
+    if (st.state === 'not_installed') return bad(`${name} is not installed`, 'INSTALL');
+    if (st.signedOut) return bad(`Signed out of ${agent === 'CLAUDE' ? 'Claude' : name}`, 'SIGN_IN');
+    if (st.state === 'offline' || st.state === 'error') return bad(agent === 'AGY' ? 'Antigravity is not reachable' : `${name}: ${st.detail?.trim() || st.label}`, 'OPEN_TROUBLESHOOT');
+    const models = b.models().models;
+    // the list is not loaded yet: trust the member's choice (the agent itself reports a wrong one)
+    if (!choice.model.trim() || !models.length) return { ok: true, reason: '', fix: 'NONE', model: choice.model, onBackup: false, effort: choice.effort };
+    const has = (id: string) => models.some((x) => x.id === id || x.key === id);
+    if (has(choice.model)) return { ok: true, reason: '', fix: 'NONE', model: choice.model, onBackup: false, effort: choice.effort };
+    const backup = m.backupModels.find(has);
+    if (backup) return { ok: true, reason: '', fix: 'NONE', model: backup, onBackup: true, effort: choice.effort };
+    return bad(`Model ${choice.model} is no longer offered`, 'PICK_MODEL');
+  }
+
+  /** Opens the Teams page in the views (a member's page on top when memberId is given). */
+  openTeams(memberId?: string | null) {
+    this.broadcast({ type: 'teamsShow', memberId: memberId ?? null });
   }
 
   /** Settings → Browser (pages 'browser*'); its status changes refresh the pages that show it. */
@@ -362,86 +686,6 @@ export class AppHost {
     this.broadcast({ type: 'conversations', conversations: this.allConversations() });
   }
 
-  // ------------------------------------------------------------------ Group chats (src/core/groups)
-
-  private groups: GroupsHooks | null = null;
-
-  /** Group chats: the user and AI bots in one room; each bot's hidden chat stays out of the chat list. */
-  attachGroups(g: GroupsHooks) {
-    this.groups = g;
-    const lastView = () => {
-      const id = this.activeViewId();
-      return id ? (this.views.get(id) ?? null) : null;
-    };
-    g.bind({
-      backend: (k) => this.backendFor(k),
-      enabledKinds: () => this.enabledKinds(),
-      conversations: () => this.rawConversations(),
-      defaultAgent: () => this.defaultAgent(),
-      workspaceFolder: () => this.platform.workspaceFolders()[0]?.path ?? null,
-      showChat: (id, agent) => {
-        const v = lastView();
-        if (!v) return;
-        this.show(v, id, agent);
-        v.port.post({ type: 'jarvisNavigate', screen: 'chat', conversationId: id, settingsPage: null });
-      },
-      postActive: (msg) => lastView()?.port.post(msg),
-      refreshConversations: () => this.broadcast({ type: 'conversations', conversations: this.allConversations() }),
-      pickFolder: () => this.platform.pickFolder(),
-      confirm: (m, a) => this.platform.confirm(m, a),
-      log: (l) => this.log(`[groups] ${l}`),
-      // rooms run on the crew: members are crew bots, each turn is that crew bot's (persona, crew tools, access)
-      crew: () => this.crew?.roomApi() ?? null,
-    });
-  }
-
-  // ------------------------------------------------------------------ Crew (src/core/crew)
-
-  private crew: CrewEngine | null = null;
-
-  /** Shows the Crew screen (status bar click, a crew toast) in the view used last. */
-  openCrew() {
-    const id = this.activeViewId();
-    const v = id ? this.views.get(id) : undefined;
-    v?.port.post({ type: 'crewNavigate', botId: null });
-  }
-
-  /** Crew: bots, their DMs (normal chats drawn with the bot's face, sent with its setup) and the Crew screen. */
-  attachCrew(c: CrewEngine) {
-    this.crew = c;
-    const lastView = () => {
-      const id = this.activeViewId();
-      return id ? (this.views.get(id) ?? null) : null;
-    };
-    c.bind({
-      backend: (k) => this.backendFor(k),
-      enabledKinds: () => this.enabledKinds(),
-      defaultAgent: () => this.defaultAgent(),
-      workspaceFolder: () => this.platform.workspaceFolders()[0]?.path ?? null,
-      showChat: (id, agent) => {
-        const v = lastView();
-        if (!v) return;
-        this.show(v, id, agent);
-        v.port.post({ type: 'jarvisNavigate', screen: 'chat', conversationId: id, settingsPage: null });
-      },
-      postActive: (msg) => lastView()?.port.post(msg),
-      refreshConversations: () => this.broadcast({ type: 'conversations', conversations: this.allConversations() }),
-      pickFolder: () => this.platform.pickFolder(),
-      confirm: (m, a) => this.platform.confirm(m, a),
-      openFile: (p) => this.platform.openFile(p),
-      openUrl: (u) => this.platform.openUrl(u),
-      isRunning: (k, id) => !!this.backendFor(k)?.conversations().find((c) => c.id === id)?.isRunning,
-      notify: (text, open) => this.platform.notify?.(text, { label: 'Open', run: open }),
-      saveText: (name, content) => this.platform.saveText(name, content),
-      status: (st, text) => {
-        const tip = st.needsYou ? `${st.needsYou} thing${st.needsYou === 1 ? '' : 's'} in the Crew Inbox` : '';
-        this.platform.crewStatus?.(text, text ? `${tip ? `${tip} · ` : ''}Click to open the Crew` : '');
-        this.notifier.setCrew(st.needsYou, tip);
-      },
-      log: (l) => this.log(l),
-    });
-  }
-
   /** What the Jarvis engine may use of the host. */
   jarvisApi(): JarvisHostApi {
     const lastView = () => {
@@ -481,7 +725,23 @@ export class AppHost {
       openUrl: (u) => this.platform.openUrl(u),
       searchFiles: (q) => this.platform.searchFiles(q),
       isOff: () => this.platform.isOff(),
+      teams: () => this.teams,
+      sendToMember: (memberId, text) => this.sendToMember(memberId, text),
     };
+  }
+
+  /** A member's DM from code (Jarvis' jarvis_teams_send as=message): a new listed chat of that member, as the chat screen sends it. */
+  private async sendToMember(memberId: string, text: string): Promise<void> {
+    const m = this.teams?.member(memberId);
+    if (!m || !this.teamDms) throw new Error('No such member');
+    const agent = m.agent as AgentKind;
+    const backend = this.backendFor(agent);
+    if (!backend) throw new Error(`${agent} is not on`);
+    const req: SendRequest = { conversationId: randomUUID(), isNew: true, text, attachments: [], modelId: null, workspaceUri: this.platform.workspaceFolders()[0]?.uri ?? null };
+    const team = await this.teamDms.prepareSend(req, agent, text, memberId);
+    if (!team) throw new Error(`${m.name} can't take messages now`);
+    this.notifier.track(team.req.conversationId, agent);
+    await backend.send(team.req);
   }
 
   /** The editor's active file / selection (every view shows it as an offer chip). */
@@ -625,6 +885,7 @@ export class AppHost {
         ...(this.browser ? [{ id: 'browser', title: '', items: [this.browser.rootItem()] } satisfies SettingsSection] : []),
         ...(this.plugins ? [{ id: 'plugins', title: '', items: [this.plugins.settings.rootItem()] } satisfies SettingsSection] : []),
         { id: 'checkpoints', title: '', items: [this.checkpoints.settings.rootItem()] },
+        ...this.addons.map((a) => ({ id: a.id, title: '', items: [a.rootItem()] }) satisfies SettingsSection),
         ...(this.jarvis ? [{ id: 'jarvis', title: '', items: [this.jarvis.settings.rootItem()] } satisfies SettingsSection] : []),
         {
           id: 'system',
@@ -685,6 +946,8 @@ export class AppHost {
     if (page === 'egm') return egmPage(this.egm);
     if (isCheckpointPage(page)) return this.checkpoints.settings.page(page);
     if (this.memory && (page === 'memory' || page.startsWith('memory.'))) return this.memory.settings.page(page);
+    const addon = this.addons.find((a) => a.id === page);
+    if (addon) return addon.page();
     const own = this.settings.page(page);
     if (own) return own;
     const backend = this.backendForPage(page, '');
@@ -781,6 +1044,24 @@ export class AppHost {
     }
   }
 
+  private searchIndex: { at: number; entries: Promise<SettingsIndexEntry[]> } | null = null;
+
+  /** Settings search: every page link and setting, walked from the root (kept 2 minutes; an offline agent's pages skipped). */
+  private settingsIndex(): Promise<SettingsIndexEntry[]> {
+    if (this.searchIndex && Date.now() - this.searchIndex.at < 120_000) return this.searchIndex.entries;
+    const entries = buildSettingsIndex({
+      build: (p) => this.buildSettings(p),
+      skip: (p) => p !== 'root' && !!this.offlineReason(p),
+      // (the webview's root rows link it)
+      extra: [{ id: 'stem', title: 'STEM & diagrams' }],
+    }).catch((e) => {
+      this.log(`[host] settings index: ${e instanceof Error ? e.message : String(e)}`);
+      return [];
+    });
+    this.searchIndex = { at: Date.now(), entries };
+    return entries;
+  }
+
   /** Why an agent's settings page can't load (its status), or null when it looks fine. */
   private offlineReason(page: string): string | null {
     if (this.platform.isOff()) return 'Intelli is turned off — press Reconnect to start it.';
@@ -860,13 +1141,31 @@ export class AppHost {
   }
 
   private allConversations(): Conversation[] {
-    let list = this.rawConversations();
-    // a group chat bot's own chat is never listed (the group's member menu opens it)
-    const groups = this.groups;
-    if (groups) list = list.map((c) => (groups.isBotChat(c.id) ? { ...c, groupBot: true } : c));
-    // a crew DM carries its bot's face (the drawer leaves it to the Crew screen)
-    if (this.crew) list = this.crew.decorate(list);
+    const list = this.teamChats(this.rawConversations());
     return this.jarvis ? this.jarvis.decorateConversations(list) : list;
+  }
+
+  /**
+   * Teams: chats members made themselves (and old topics) stay out of the list; the DMs the user opened show with the
+   * member's face (the app's HiddenChats gate + memberOfListedChat).
+   */
+  private teamChats(list: Conversation[]): Conversation[] {
+    const t = this.teams;
+    if (!t) return list;
+    const { all, listed } = t.db.allNativeIds();
+    if (!all.size) return list;
+    const byChat = t.db.listedMembers();
+    const out: Conversation[] = [];
+    for (const c of list) {
+      if (!all.has(c.id)) out.push(c);
+      else {
+        // a deleted member's chats stay in their agent, out of the list
+        const m = listed.has(c.id) ? t.member(byChat.get(c.id)) : null;
+        if (m) out.push({ ...c, teamMember: { id: m.id, name: m.name, look: m.look } });
+        else if (t.company.showTeamChatsInList) out.push(c);
+      }
+    }
+    return out;
   }
 
   /** Every chat of the enabled agents, newest first (without the Jarvis tags). */
@@ -876,7 +1175,7 @@ export class AppHost {
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
-  /** An enabled agent's backend (the Crew runs bot chats on it). */
+  /** An enabled agent's backend (team members' DMs run on it). */
   agentBackend(agent: AgentKind): AgentBackend | undefined {
     return this.backendFor(agent);
   }
@@ -914,9 +1213,9 @@ export class AppHost {
     const v = this.views.get(id);
     v?.unsubscribe?.();
     this.views.delete(id);
-    this.groups?.forgetView(id);
-    this.crew?.forgetView(id);
     this.checkpoints.forgetView(id);
+    this.petStoreViews.delete(id);
+    this.voice.viewGone(id);
   }
 
   /** Conversation shown by a view (for "Open in editor"). */
@@ -994,6 +1293,11 @@ export class AppHost {
 
   private push(v: ViewState, conversationId: string, state: ChatState) {
     if (v.conversationId !== conversationId) return;
+    // the chat continues under another id (a Codex chat moved to another provider): the view follows it
+    if (state.movedTo && state.movedTo !== conversationId) {
+      this.show(v, state.movedTo, state.agent);
+      return;
+    }
     // Jarvis' labelled news messages carry their parsed events (the view draws them as event cards)
     if (this.jarvis) state = { ...state, messages: this.jarvis.decorateMessages(conversationId, state.messages) };
     // the user messages' restore points (project checkpoints), sent apart from the messages
@@ -1043,7 +1347,8 @@ export class AppHost {
   async handle(viewId: string, msg: ViewToHost) {
     const v = this.views.get(viewId);
     if (!v) return;
-    if (msg.type !== 'ready') this.lastActive = viewId;
+    // (a view drawing an SVG frame or loading a pack's pictures is not the user acting there)
+    if (msg.type !== 'ready' && msg.type !== 'petRasterized' && msg.type !== 'petPackFiles') this.lastActive = viewId;
     const isSetting = msg.type === 'settingChange' || msg.type === 'settingAction';
     const done = (ok: boolean, error: string | null) => {
       if (!isSetting) return;
@@ -1074,9 +1379,13 @@ export class AppHost {
     switch (msg.type) {
       case 'ready': {
         this.sendInit(v);
+        if (this.attention) v.port.post({ type: 'attention', chats: this.attention.chats() });
+        if (this.pets) v.port.post({ type: 'petPacks', packs: this.pets.packs.packs() });
+        v.port.post(this.voice.message(true));
         // a reloaded webview (hidden editor tab shown again) gets back what it showed
-        const target = v.conversationId ?? v.port.initialConversationId ?? null;
-        if (target) this.show(v, target, v.conversationId ? v.agent : (this.agentOf(target) ?? v.agent));
+        // (a browser tab that reconnected names the chat it shows)
+        const target = v.conversationId ?? msg.conversationId ?? v.port.initialConversationId ?? null;
+        if (target) this.show(v, target, v.conversationId ? v.agent : (this.agentOf(target) ?? (msg.agent && this.isEnabled(msg.agent) ? msg.agent : v.agent)));
         else this.show(v, null, v.agent);
         return;
       }
@@ -1115,21 +1424,172 @@ export class AppHost {
         // a Jarvis chat carries Jarvis' hidden note (guide, rules, live context, mission) instead of the global context
         // (and EGM's commands tell Jarvis to run the reviewers as task chats)
         const expanded = this.settings.expand(withSel, this.jarvis?.isJarvisTarget(msg.conversationId, msg.isNew, msg.jarvis === true) ?? false);
+        // a member's chat (Teams): its setup and hidden note; no global context or Agent memory (members have their own)
+        const team = await this.teamDms?.prepareSend(
+          { conversationId: msg.conversationId, isNew: msg.isNew, text: expanded, attachments: others, modelId: msg.modelId, workspaceUri: msg.workspaceUri ?? this.platform.workspaceFolders()[0]?.uri ?? null },
+          msg.agent,
+          expanded,
+          msg.teamMember,
+          (note) => this.toast(v, 'info', note),
+        );
+        if (team) {
+          // a fresh start: the message went to a new chat with a summary; this view shows that one now
+          if (team.switchTo && v.conversationId === msg.conversationId) {
+            const to = team.switchTo;
+            v.unsubscribe?.();
+            v.conversationId = to;
+            v.agent = msg.agent;
+            v.sent.clear();
+            v.order = [];
+            v.meta = {};
+            // a reset with the new id moves the view (the message shows there once the agent has it)
+            v.port.post({
+              type: 'chat',
+              conversationId: to,
+              patch: { reset: true, agent: msg.agent, conversation: null, order: [], upserts: [], isStreaming: false, isLoading: false, error: null, queued: [], approvals: [], question: null, artifacts: [], workingLabel: null, controls: [] },
+            });
+            v.unsubscribe = backend.subscribe(to, (state) => this.push(v, to, state));
+            this.notifier.track(to, msg.agent);
+          }
+          await backend.send(team.req);
+          return;
+        }
         const jarvisText = this.jarvis?.wrapSend(msg.conversationId, msg.agent, expanded, msg.isNew, msg.jarvis === true) ?? null;
-        let req: SendRequest = {
+        // a message that starts with the agent's own command: the hidden context goes after it, or waits
+        const placement = hiddenPlacement(backend, msg.agent, msg.text, this.settings.slashItems().map((c) => c.command));
+        const req: SendRequest = {
           conversationId: msg.conversationId,
           isNew: msg.isNew,
-          text: jarvisText ?? this.settings.wrap(expanded, msg.isNew, msg.conversationId, msg.agent),
+          // (the chat's compactions so far: after one the context goes again)
+          text: jarvisText ?? this.settings.wrap(expanded, msg.isNew, msg.conversationId, msg.agent, placement, msg.isNew ? 0 : summaryCount(backend, msg.conversationId)),
           attachments: others,
           modelId: msg.modelId,
           workspaceUri: msg.workspaceUri ?? this.platform.workspaceFolders()[0]?.uri ?? null,
         };
-        // a crew DM: the bot's setup (persona, crew tools, access), and its model / folder when the chat starts
-        if (this.crew) req = this.crew.prepareSend(req, msg.agent, msg.crewThread);
         // Agent memory (src/core/memory): a normal chat's first message also carries the memory text (it waits briefly)
-        await (this.memory && jarvisText == null ? this.memory.send(req, msg.agent, msg.text, (r) => backend.send(r)) : backend.send(req));
+        await (this.memory && jarvisText == null ? this.memory.send(req, msg.agent, msg.text, (r) => backend.send(r), placement) : backend.send(req));
         return;
       }
+      case 'attentionAnswer':
+        try {
+          await this.attention?.answer(msg.agent, msg.chatId, msg.itemId, msg.action, msg.answer);
+        } catch (e) {
+          this.toast(v, 'error', e instanceof Error ? e.message : String(e));
+        }
+        return;
+      case 'petPackFiles': {
+        const pets = this.pets;
+        try {
+          if (!pets) throw new Error('Picture pets are not available here');
+          const f = pets.packs.files(msg.id);
+          v.port.post({ type: 'petPackFiles', id: msg.id, version: f.version, packJson: f.packJson, sheets: f.sheets, error: null });
+        } catch (e) {
+          const error = e instanceof PackError ? `${e.code}: ${e.detail}` : e instanceof Error ? e.message : String(e);
+          v.port.post({ type: 'petPackFiles', id: msg.id, version: 0, packJson: '', sheets: {}, error });
+        }
+        return;
+      }
+      case 'petPackAction':
+        await this.petPackAction(v, msg.action, msg.id);
+        return;
+      case 'teamsOpen':
+        if (this.teams) v.port.post({ type: 'teams', snap: this.teams.snapshot() });
+        return;
+      case 'teamsMember':
+        if (this.teams) v.port.post({ type: 'teamsMember', detail: this.teams.memberDetail(msg.id) });
+        return;
+      case 'teamsChat':
+        if (this.teams) v.port.post({ type: 'teamsChatLines', view: { chatId: msg.id, lines: this.teams.db.lines(msg.id, 0, 300) } });
+        return;
+      case 'teamsAction': {
+        const t = this.teams;
+        if (!t) {
+          v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: false, error: 'Teams is not ready yet' });
+          return;
+        }
+        try {
+          const a = msg.action;
+          if (a.kind === 'startFresh') {
+            if (!this.teamDms?.startFreshNext(a.conversationId)) throw new Error('Not a member chat');
+            v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: null });
+            return;
+          }
+          if (a.kind === 'importAgentMemory') {
+            // Settings → Teams → Growth: global Agent Memory notes into what members know about the user
+            if (!t.growth || !t.deps.agentMemories) throw new Error('Agent memory is not available here');
+            const n = t.growth.importMemories(await t.deps.agentMemories());
+            v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: null, text: String(n) });
+            return;
+          }
+          if (a.kind === 'exportTeams') {
+            // Teams ⋮ → Export everyone / a team's ⋮ → Export team: a .intelli-team.md file the user picks (8.7)
+            if (!this.platform.saveBytes) throw new Error('Exporting is not available here');
+            const text = Share.toMarkdown(a.title, Share.planOf(t, a.teamIds, a.includeMemory));
+            const name = `${a.title.replace(/[^\p{L}\p{N} ]/gu, '').trim().replace(/ +/g, '-') || 'team'}.intelli-team.md`;
+            const saved = await this.platform.saveBytes(name, new TextEncoder().encode(text), { 'Intelli team (.md)': ['md'] });
+            v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: null, text: saved });
+            return;
+          }
+          if (a.kind === 'importTeamFile') {
+            // Teams ⋮ → Import a team: the plan goes to the review page (nothing is made until Create)
+            if (!this.platform.pickFile) throw new Error('Importing is not available here');
+            const file = await this.platform.pickFile({ title: 'Import a team', filters: { 'Intelli team (.md)': ['md', 'json'], 'Any file': ['*'] } });
+            if (!file) {
+              v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: null, text: null });
+              return;
+            }
+            if (fs.statSync(file).size > 4_000_000) throw new Error('That file is too big for a team file');
+            const plan = Share.parse(fs.readFileSync(file, 'utf8'));
+            v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: null, text: JSON.stringify(plan) });
+            return;
+          }
+          if (a.kind === 'chatTail') {
+            // "Give as task…": the end of a normal chat for the task's brief
+            const agent = this.agentOf(a.conversationId);
+            const b = agent ? this.backendFor(agent) : undefined;
+            if (!b) throw new Error('That chat is not open here');
+            v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: null, text: transcriptOf(b.getState(a.conversationId).messages, 6_000) });
+            return;
+          }
+          if (a.kind === 'handOver') {
+            // "Continue with a member…": the chat's end goes hidden into the member's next new DM
+            const agent = this.agentOf(a.conversationId);
+            const b = agent ? this.backendFor(agent) : undefined;
+            if (!b || !this.teamDms) throw new Error('That chat is not open here');
+            const title = b.conversations().find((c) => c.id === a.conversationId)?.title ?? 'a chat';
+            this.teamDms.handOver(a.memberId, title, b.getState(a.conversationId).messages);
+            v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: null });
+            return;
+          }
+          // group / team chat actions run where members run: another window's, when this one doesn't (an approval or a
+          // task question waits on a turn there too)
+          const needThere = a.kind === 'answerNeed' && ['approval', 'question'].includes(t.db.openNeeds().find((n) => n.id === a.needId)?.kind ?? '');
+          if (!t.chats && (TEAM_CHAT_ACTIONS.has(a.kind) || needThere) && this.teamsForward) {
+            const r = await this.teamsForward(a);
+            v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: r.ok, id: r.id ?? null, error: r.error ?? null, text: r.text ?? null });
+            return;
+          }
+          const r = t.act(a);
+          v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: r.id ?? null, text: r.text ?? null });
+        } catch (e) {
+          v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: false, error: e instanceof Error ? e.message : String(e) });
+        }
+        return;
+      }
+      case 'petStore':
+        await this.petStoreAction(v, msg.action, msg.key, msg.link);
+        return;
+      case 'petRasterized':
+        this.rasterized(msg.reqId, msg.dataUrl, msg.error);
+        return;
+      case 'attentionStop':
+        this.notifier.stopped(msg.chatId);
+        try {
+          await this.stopAnywhere(msg.agent, msg.chatId);
+        } catch (e) {
+          this.toast(v, 'error', `Could not stop: ${e instanceof Error ? e.message : String(e)}`);
+        }
+        return;
       case 'stop':
         this.notifier.stopped(msg.conversationId);
         await this.backendFor(this.agentOf(msg.conversationId) ?? v.agent)?.stop(msg.conversationId);
@@ -1152,7 +1612,27 @@ export class AppHost {
       }
       case 'selectModel':
         this.backendFor(msg.agent)?.selectModel(msg.conversationId, msg.modelId);
+        // a voice call in this chat: the agent plans with the new model from now on
+        if (msg.agent === 'AGY') this.voice.modelChanged(msg.conversationId, msg.modelId);
         return;
+      case 'voice': {
+        const { type: _type, ...action } = msg;
+        // a call from a new chat: this view shows that chat from now on (as a first message does)
+        if (action.action === 'start') {
+          const agy = this.backendFor('AGY');
+          if (agy && v.conversationId !== action.conversationId) {
+            v.unsubscribe?.();
+            v.conversationId = action.conversationId;
+            v.agent = 'AGY';
+            v.sent.clear();
+            v.order = [];
+            v.meta = {};
+            v.unsubscribe = agy.subscribe(action.conversationId, (state) => this.push(v, action.conversationId, state));
+          }
+        }
+        await this.voice.action(v.id, action as VoiceAction, (m) => v.port.post(m));
+        return;
+      }
       case 'requestModels': {
         const b = this.backendFor(msg.agent);
         if (b) {
@@ -1171,10 +1651,19 @@ export class AppHost {
         v.settingsPage = msg.page;
         await this.postSettings(v);
         return;
+      case 'requestSettingsIndex':
+        v.port.post({ type: 'settingsIndex', entries: await this.settingsIndex() });
+        return;
       case 'closeSettings':
         v.settingsPage = null;
         return;
       case 'settingChange': {
+        const addon = this.addons.find((a) => a.id === msg.page);
+        if (addon) {
+          addon.change(msg.id, msg.value);
+          this.refreshSettings();
+          return;
+        }
         if (this.phone && msg.page === 'phone') {
           await this.phone.change(msg.page, msg.id, msg.value);
           this.refreshSettings();
@@ -1280,6 +1769,8 @@ export class AppHost {
           this.platform.showLogs?.();
         } else if (msg.id === 'notify.test') {
           result = await this.notifier.test();
+        } else if (this.addons.some((a) => a.id === msg.page)) {
+          result = await this.addons.find((a) => a.id === msg.page)!.action(msg.id);
         } else if (this.jarvis && (msg.page === 'jarvis' || msg.page.startsWith('jarvis.'))) {
           result = await this.jarvis.settings.action(msg.page, msg.id, msg.rowId, msg.actionId, msg.values);
         } else if (this.phone && msg.page === 'phone') {
@@ -1364,28 +1855,12 @@ export class AppHost {
       case 'toolAction':
         await this.backendFor(this.agentOf(msg.conversationId) ?? v.agent)?.toolAction?.(msg.conversationId, msg.toolId, msg.action);
         return;
+      case 'toolDetail':
+        await this.backendFor(this.agentOf(msg.conversationId) ?? v.agent)?.toolDetail?.(msg.conversationId, msg.toolId);
+        return;
       case 'setQuotaGroup':
         this.backendFor(msg.agent)?.setQuotaGroup?.(msg.modelId, msg.group);
         return;
-      case 'groupWatch':
-      case 'groupAction':
-      case 'groupSend': {
-        if (!this.groups) throw new Error('Group chats are not available in this window');
-        const r = await this.groups.handle(v.id, (m) => v.port.post(m), msg);
-        if (r) this.toast(v, 'info', r);
-        return;
-      }
-      case 'crewWatch':
-      case 'crewAction':
-      case 'jobsWatch':
-      case 'jobAction':
-      case 'inboxWatch':
-      case 'inboxAnswer': {
-        if (!this.crew) throw new Error('The Crew is not available in this window');
-        const r = await this.crew.handle(v.id, (m) => v.port.post(m), msg);
-        if (r) this.toast(v, 'info', r);
-        return;
-      }
       case 'requestJarvis':
         if (this.jarvis) v.port.post({ type: 'jarvis', state: this.jarvis.snapshot(), full: true });
         return;
@@ -1393,6 +1868,14 @@ export class AppHost {
         if (!this.jarvis) throw new Error('Jarvis is not available in this window');
         const r = await this.jarvis.action(msg, v.id);
         if (r) this.toast(v, 'info', r);
+        return;
+      }
+      case 'jarvisAvatar': {
+        // Settings → Jarvis → Screen & look → Custom avatar: always answered (the view waits for it)
+        const r = this.jarvis
+          ? await this.jarvis.avatarRequest(msg, () => this.platform.pickFolder())
+          : { ok: false, error: 'Jarvis is not available in this window' };
+        v.port.post({ type: 'jarvisAvatarDone', reqId: msg.reqId, ...r });
         return;
       }
       case 'readImage': {
@@ -1417,7 +1900,12 @@ export class AppHost {
           url =
             msg.kind === 'html'
               ? srv.html(msg.value)
-              : msg.kind === 'htmlFile'
+              : msg.kind === 'site'
+                ? (() => {
+                    const v = JSON.parse(msg.value) as { files: Record<string, string>; entry: string };
+                    return srv.site(v.files, v.entry);
+                  })()
+                : msg.kind === 'htmlFile'
                 ? srv.htmlFile(msg.value)
                 : msg.kind === 'file'
                   ? srv.file(msg.value)
@@ -1502,6 +1990,8 @@ export class AppHost {
             return;
           }
         }
+        // an option that opens a settings page ("settings:agy.permissions"): the view goes there, the agent may note it
+        if (msg.value.startsWith('settings:')) v.port.post({ type: 'jarvisNavigate', screen: 'settings', settingsPage: msg.value.slice('settings:'.length) });
         await b?.setControl?.(msg.conversationId, msg.id, msg.value);
         return;
       }
@@ -1626,17 +2116,61 @@ export class AppHost {
   }
 
   dispose() {
+    this.voice.dispose();
+    this.attention?.dispose();
+    if (this.attentionTimer) clearTimeout(this.attentionTimer);
     this.notifier.dispose();
     this.phone?.dispose();
     for (const v of this.views.values()) v.unsubscribe?.();
     this.views.clear();
     this.jarvis?.dispose();
-    this.groups?.dispose();
-    this.crew?.dispose();
     this.plugins?.dispose();
     this.checkpoints.dispose();
     this.memory?.dispose();
+    this.pets?.dispose();
+    this.teamDms?.dispose();
+    this.teams?.dispose();
+    if (this.petStoreTimer) clearTimeout(this.petStoreTimer);
+    for (const w of this.rasterWaits.values()) clearTimeout(w.timer);
+    this.rasterWaits.clear();
     this.unsubs.forEach((u) => u());
     for (const b of Object.values(this.backends)) b?.dispose();
+  }
+}
+
+/** Teams actions the chat engine runs (only where members run; other windows forward them). */
+const TEAM_CHAT_ACTIONS = new Set<string>(['postLine', 'dropQueued', 'stopChat', 'hold', 'continueHeld', 'dropHeld', 'createTask', 'answerTask', 'retryTask', 'cancelTask', 'reassignTask', 'runRoutine']);
+
+/** A command at the start of a message: "/name" followed by a space or the end. */
+const LEADING_COMMAND = /^\/([A-Za-z0-9][A-Za-z0-9_.:-]*)(?=\s|$)/;
+
+/**
+ * Where the hidden context (global context, Agent memory) goes on a message (the app's ChatViewModel.hiddenPlacement).
+ * A message that starts with the agent's own command must reach it with the command first: Claude Code runs a command
+ * only from text that starts with "/" (reading all text after it as the command's argument), Codex and OpenCode run
+ * theirs without the text, Antigravity only from the message's first item (its backend decides). So a known command
+ * keeps the context for the chat's next message ('hold'); an unknown "/name" gets it after the text, the rest in front.
+ */
+export function hiddenPlacement(backend: AgentBackend, agent: string, typed: string, ownCommands: string[] = []): HiddenPlacement {
+  const text = typed.trimStart();
+  const name = LEADING_COMMAND.exec(text)?.[1]?.toLowerCase();
+  if (!name) return 'front';
+  // Intelli's own commands (/playground, the user's custom ones) become text before the agent sees them
+  if (ownCommands.some((c) => c.replace(/^\//, '').toLowerCase() === name)) return 'front';
+  if (backend.hiddenPlacement) return backend.hiddenPlacement(text);
+  // (Codex's and OpenCode's skills are attached and the text goes along: the context can go with them)
+  const commandsOnly = agent === 'CODEX' || agent === 'OPENCODE';
+  const known = backend
+    .commands()
+    .some((c) => c.command.replace(/^\//, '').toLowerCase() === name && c.kind !== 'app' && (!commandsOnly || c.kind !== 'skill'));
+  return known ? 'hold' : 'after';
+}
+
+/** How many summary rows (compactions) the chat shows now; undefined when its state can't be read. */
+function summaryCount(backend: AgentBackend, conversationId: string): number | undefined {
+  try {
+    return backend.getState(conversationId).messages.filter((m) => m.role === 'SUMMARY' && !m.isStreaming).length;
+  } catch {
+    return undefined;
   }
 }

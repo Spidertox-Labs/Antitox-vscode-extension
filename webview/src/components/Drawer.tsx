@@ -1,7 +1,7 @@
 // ui/drawer/ChatHistoryDrawer.kt: wordmark + round header buttons (search, group by workspace, archive), the agent
 // filter chips, the newest-first chat list (sub-agent chats nested as a tree, optional grouping by workspace with
 // "Show N more"), each row with its agent-tinted icon, running dot, relative time and ⋮ menu.
-import { createEffect, createMemo, createSignal, For, Match, on, Show, Switch } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Match, on, Show, Switch, type JSX } from 'solid-js';
 import type { AgentKind, Conversation } from '@shared/model';
 import { conversationAction, enabledAgents, openConversation, pinnedIds, send, setPinned, setUi, showToast, state } from '../state/store';
 import { openSettings, setThemePanelOpen, themePanelOpen } from '../state/settings';
@@ -12,7 +12,11 @@ import { JARVIS_CYAN, JarvisBot } from './JarvisBot';
 import { jarvis, jarvisAction, setJarvisPanelOpen } from '../state/jarvis';
 import { exportChat } from '../state/exportFlow';
 import { agentAccent, agentChipLabel, alpha, relativeTime, workspaceName } from '../util/format';
-import { inbox } from '../state/inbox';
+import { openTeams, teams, teamsAct } from '../teams/state';
+import { MemberFace } from '../teams/MemberFace';
+import { adoptByMember, continueWithMember } from '../teams/MemberStrip';
+import { giveAsTask } from '../teams/Tasks';
+import { T } from '../teams/texts';
 
 /** Group key of the pinned chats when grouping by workspace (can't clash with a folder name). */
 const PINNED_GROUP = '\u0000pinned';
@@ -24,14 +28,91 @@ interface TreeItem {
   expanded: boolean;
 }
 
-export function Drawer(props: { open: boolean; onClose: () => void; onNotes?: () => void; onGroups?: () => void }) {
+// the chat asked to be deleted / renamed (from a row's menu or the chat header's ⋮): the Drawer's dialogs ask
+const [toDelete, setToDelete] = createSignal<Conversation | null>(null);
+const [toRename, setToRename] = createSignal<Conversation | null>(null);
+const [renameText, setRenameText] = createSignal('');
+const askRename = (c: Conversation) => {
+  setRenameText(c.title);
+  setToRename(c);
+};
+
+/** A chat's actions (the sidebar row's ⋮, and the chat header's ⋮ for the open chat). */
+export function chatMenuItems(c: Conversation, sub = false): MenuItem[] {
+  // only top-level chats pin (a sub-agent row follows its parent)
+  const pinned = !sub && pinnedIds().has(c.id);
+  const togglePin = () => {
+    setPinned(c.id, !pinned);
+    showToast(!pinned ? 'Chat pinned' : 'Chat unpinned', 'success');
+  };
+  // a read-only chat (a Claude Code subagent) gets a shorter menu: copy id, rename, open, export and delete (not while
+  // it runs: it is still being written, the bridge refuses)
+  const ro = !!c.readOnly;
+  return [
+    ...(sub ? [] : [{ label: pinned ? 'Unpin' : 'Pin to top', icon: 'push_pin' as const, onClick: togglePin }]),
+    { label: 'Copy Conversation ID', icon: 'copy', onClick: () => conversationAction(c.id, 'copyId') },
+    ...(ro ? [] : [{ label: 'Fork Conversation', icon: 'call_split' as const, iconColor: 'var(--primary)', onClick: () => conversationAction(c.id, 'fork') }]),
+    { label: 'Rename', icon: 'edit_o', onClick: () => askRename(c) },
+    {
+      label: 'Open in editor tab',
+      description: 'Side by side, for multitasking',
+      icon: 'open_in_new',
+      iconColor: 'var(--info)',
+      divider: true,
+      onClick: () => conversationAction(c.id, 'openInEditor'),
+    },
+    { label: 'Export Markdown (.md)', icon: 'description_o', iconColor: 'var(--agy)', divider: true, onClick: () => exportChat(c.id, 'md') },
+    { label: 'Export Standalone HTML', icon: 'code', iconColor: 'var(--success)', onClick: () => exportChat(c.id, 'html') },
+    ...(ro
+      ? []
+      : [
+          {
+            label: c.archived ? 'Unarchive' : 'Archive',
+            icon: (c.archived ? 'unarchive' : 'archive') as 'unarchive' | 'archive',
+            divider: true,
+            onClick: () => conversationAction(c.id, c.archived ? 'unarchive' : 'archive'),
+          },
+        ]),
+    // Teams: a member's chat starts its next message fresh, with a summary (chat ⋮ → Start fresh now)
+    ...(c.teamMember && !ro
+      ? [
+          {
+            label: T.teamChatMenu.startFreshNow,
+            icon: 'refresh' as const,
+            iconColor: 'var(--primary)',
+            divider: true,
+            onClick: () =>
+              void teamsAct({ kind: 'startFresh', conversationId: c.id }).then((r) => showToast(r.ok ? T.teamChatMenu.yourNextMessageContinuesInA : (r.error ?? 'Not a member chat'), r.ok ? 'success' : 'error')),
+          },
+        ]
+      : []),
+    // Teams: "Give as task…" (the chat's end becomes a task's brief)
+    ...(ro || !teams.members.length ? [] : [{ label: T.teamChatMenu.giveAsTask, icon: 'checklist' as const, iconColor: 'var(--primary)', divider: true, onClick: () => void giveAsTask(c.id, c.title) }]),
+    // Teams: a member continues this chat in its own new DM (not a member's chat itself)
+    ...(ro || c.teamMember || !teams.members.length
+      ? []
+      : [
+          { label: T.teamChatMenu.continueWithAMember, icon: 'groups' as const, iconColor: 'var(--primary)', divider: true, onClick: () => continueWithMember(c.id, c.title, c.agent) },
+          // (an OpenCode chat keeps the agent it started with: "Continue with" is its way, as in the app)
+          ...(c.agent !== 'OPENCODE' && teams.members.some((v) => v.member.agent === c.agent)
+            ? [{ label: T.teamChatMenu.makeThisChatAMembers, icon: 'person' as const, iconColor: 'var(--primary)', onClick: () => adoptByMember(c.id, c.title, c.agent) }]
+            : []),
+        ]),
+    ...(ro && c.isRunning
+      ? []
+      : [{ label: 'Delete Conversation', icon: 'delete' as const, iconColor: 'var(--error)', color: 'var(--error)', divider: ro, onClick: () => setToDelete(c) }]),
+  ];
+}
+
+/**
+ * [embedded] (browser version only): the list inside the side panel's Chats tab, as a plain part of it (no scrim, no
+ * second search dialog). [headerExtra] (browser version only): more buttons at the end of the header.
+ */
+export function Drawer(props: { open: boolean; onClose: () => void; onNotes?: () => void; embedded?: boolean; headerExtra?: JSX.Element }) {
   const [searchOpen, setSearchOpen] = createSignal(false);
   const [query, setQuery] = createSignal('');
   const [expandedParents, setExpandedParents] = createSignal<Set<string>>(new Set());
   const [expandedGroups, setExpandedGroups] = createSignal<Set<string>>(new Set());
-  const [toDelete, setToDelete] = createSignal<Conversation | null>(null);
-  const [toRename, setToRename] = createSignal<Conversation | null>(null);
-  const [renameText, setRenameText] = createSignal('');
   let searchInput: HTMLInputElement | undefined;
   let listEl: HTMLDivElement | undefined;
 
@@ -70,8 +151,6 @@ export function Drawer(props: { open: boolean; onClose: () => void; onNotes?: ()
     return state.conversations
       // the Jarvis tab lists Jarvis chats; All and the agent tabs leave out the ones the host hides (listMode)
       .filter((c) => (jarvisOn() ? !!c.isJarvis : !c.jarvisHidden))
-      // a room bot's own chat is never listed (the room's member menu opens it), nor a crew DM (the Crew screen does)
-      .filter((c) => !c.groupBot && !c.crew)
       .filter((c) => (a ? c.agent === a : true))
       .filter((c) => archivedIds().has(c.id) === state.ui.showArchived)
       .filter((c) => !q || c.title.toLowerCase().includes(q) || (c.subagentRole ?? '').toLowerCase().includes(q))
@@ -81,8 +160,7 @@ export function Drawer(props: { open: boolean; onClose: () => void; onNotes?: ()
   const deep = useDeepSearch(query);
   const contentHits = createMemo(() => {
     const shown = new Set(filtered().map((c) => c.id));
-    const bots = new Set(state.conversations.filter((c) => c.groupBot || c.crew).map((c) => c.id));
-    return deep.hits().filter((h) => !shown.has(h.conversationId) && !bots.has(h.conversationId) && (!filter() || h.agent === filter()));
+    return deep.hits().filter((h) => !shown.has(h.conversationId) && (!filter() || h.agent === filter()));
   });
   const ids = createMemo(() => new Set(filtered().map((c) => c.id)));
   const childrenOf = createMemo(() => {
@@ -200,22 +278,19 @@ export function Drawer(props: { open: boolean; onClose: () => void; onNotes?: ()
         item={item()}
         onSelect={() => select(conv, item().children.length > 0)}
         onToggle={() => toggleParent(conv.id)}
-        onDelete={() => setToDelete(conv)}
-        onRename={() => {
-          setRenameText(conv.title);
-          setToRename(conv);
-        }}
       />
     );
   };
 
   return (
     <>
-      <div class="drawer-scrim" classList={{ shown: props.open }} onClick={props.onClose} />
-      <aside class="drawer" classList={{ open: props.open }} aria-hidden={!props.open}>
+      <Show when={!props.embedded}>
+        <div class="drawer-scrim" classList={{ shown: props.open }} onClick={props.onClose} />
+      </Show>
+      <aside class="drawer" classList={{ open: props.open, embedded: !!props.embedded }} aria-hidden={!props.open}>
         <div class="drawer-inner">
           <div class="drawer-header">
-            <span class="wordmark">AntiTox Code</span>
+            <span class="wordmark">Intelli</span>
             <HeaderIcon
               icon="search"
               title="Search"
@@ -242,10 +317,11 @@ export function Drawer(props: { open: boolean; onClose: () => void; onNotes?: ()
             {/* ■ stops the bridge, its agents and the hub (the host asks first; they stay off in every window); ▶ starts them */}
             <HeaderIcon
               icon={stopped() ? 'play' : 'stop'}
-              title={stopped() ? 'Start AntiTox Code (bridge and agents)' : 'Stop AntiTox Code (bridge, agents and hub)'}
+              title={stopped() ? 'Start Intelli (bridge and agents)' : 'Stop Intelli (bridge, agents and hub)'}
               active={stopped()}
               onClick={() => send(stopped() ? { type: 'retryConnections' } : { type: 'powerOff' })}
             />
+            {props.headerExtra}
           </div>
 
           <Collapse when={searchOpen() || !!query()}>
@@ -447,9 +523,9 @@ export function Drawer(props: { open: boolean; onClose: () => void; onNotes?: ()
             <button class="footer-btn" title="Notes" onClick={() => props.onNotes?.()}>
               <Icon name="edit_note" size={21} />
             </button>
-            {/* Crew: bots (each with its DM) and rooms (group chats with several bots) */}
-            <button class="footer-btn" title={inbox.items.length ? `Crew: ${inbox.items.length} need${inbox.items.length === 1 ? 's' : ''} you` : 'Crew'} classList={{ 'crew-needs': inbox.items.length > 0 }} onClick={() => props.onGroups?.()}>
-              <Icon name="forum" size={20} />
+            {/* Teams: members, teams, their chats (the dot: something needs you) */}
+            <button class="footer-btn" classList={{ 'teams-needs': teams.needs > 0 }} title={teams.needs ? `Teams: ${teams.needs} need${teams.needs === 1 ? 's' : ''} you` : 'Teams'} onClick={() => (props.onClose(), openTeams())}>
+              <Icon name="groups" size={21} />
             </button>
             {/* the Jarvis panel (tasks, activity, stop all) while Jarvis is on */}
             <Show when={jarvis.enabled}>
@@ -462,7 +538,9 @@ export function Drawer(props: { open: boolean; onClose: () => void; onNotes?: ()
           </div>
         </div>
       </aside>
-      <SearchChatsDialog onPick={props.onClose} />
+      <Show when={!props.embedded}>
+        <SearchChatsDialog onPick={props.onClose} />
+      </Show>
 
       <Dialog
         open={!!toDelete()}
@@ -545,7 +623,7 @@ function HeaderIcon(props: { icon: 'search' | 'folder' | 'folder_open' | 'archiv
   );
 }
 
-function ChatRow(props: { item: TreeItem; onSelect: () => void; onToggle: () => void; onDelete: () => void; onRename: () => void }) {
+function ChatRow(props: { item: TreeItem; onSelect: () => void; onToggle: () => void }) {
   const c = () => props.item.conv;
   const sub = () => props.item.depth > 0;
   const selected = () => c().id === state.chat.conversationId;
@@ -562,34 +640,7 @@ function ChatRow(props: { item: TreeItem; onSelect: () => void; onToggle: () => 
   let menuBtn: HTMLButtonElement | undefined;
   // only top-level chats pin (a sub-agent row follows its parent)
   const pinned = () => !sub() && pinnedIds().has(c().id);
-  const togglePin = () => {
-    const on = !pinned();
-    setPinned(c().id, on);
-    showToast(on ? 'Chat pinned' : 'Chat unpinned', 'success');
-  };
-  const items = (): MenuItem[] => [
-    ...(sub() ? [] : [{ label: pinned() ? 'Unpin' : 'Pin to top', icon: 'push_pin' as const, onClick: togglePin }]),
-    { label: 'Copy Conversation ID', icon: 'copy', onClick: () => conversationAction(c().id, 'copyId') },
-    { label: 'Fork Conversation', icon: 'call_split', iconColor: 'var(--primary)', onClick: () => conversationAction(c().id, 'fork') },
-    { label: 'Rename', icon: 'edit_o', onClick: props.onRename },
-    {
-      label: 'Open in editor tab',
-      description: 'Side by side, for multitasking',
-      icon: 'open_in_new',
-      iconColor: 'var(--info)',
-      divider: true,
-      onClick: () => conversationAction(c().id, 'openInEditor'),
-    },
-    { label: 'Export Markdown (.md)', icon: 'description_o', iconColor: 'var(--agy)', divider: true, onClick: () => exportChat(c().id, 'md') },
-    { label: 'Export Standalone HTML', icon: 'code', iconColor: 'var(--success)', onClick: () => exportChat(c().id, 'html') },
-    {
-      label: c().archived ? 'Unarchive' : 'Archive',
-      icon: c().archived ? 'unarchive' : 'archive',
-      divider: true,
-      onClick: () => conversationAction(c().id, c().archived ? 'unarchive' : 'archive'),
-    },
-    { label: 'Delete Conversation', icon: 'delete', iconColor: 'var(--error)', color: 'var(--error)', onClick: props.onDelete },
-  ];
+  const items = (): MenuItem[] => chatMenuItems(c(), sub());
   return (
     <div
       class="chat-row"
@@ -604,7 +655,12 @@ function ChatRow(props: { item: TreeItem; onSelect: () => void; onToggle: () => 
           fallback={
             <Show
               when={c().isJarvis}
-              fallback={<Icon name={c().cloudProjectId ? 'cloud' : 'chat_bubble'} size={17} color={c().cloudProjectId ? alpha('var(--info)', selected() ? 1 : 0.85) : iconColor()} />}
+              fallback={
+                // a member's DM: the member's face (the app's chat list with member faces)
+                <Show when={c().teamMember} fallback={<Icon name={c().cloudProjectId ? 'cloud' : 'chat_bubble'} size={17} color={c().cloudProjectId ? alpha('var(--info)', selected() ? 1 : 0.85) : iconColor()} />}>
+                  {(tm) => <MemberFace look={tm().look} name={tm().name} size={19} />}
+                </Show>
+              }
             >
               <JarvisBot size={19} color={selected() ? JARVIS_CYAN : `color-mix(in srgb, ${JARVIS_CYAN} 85%, transparent)`} />
             </Show>

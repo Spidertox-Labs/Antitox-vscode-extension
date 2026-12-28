@@ -23,6 +23,8 @@ export interface ChatState {
   modelId?: string | null;
   /** The chat cannot take messages; the text says why (a Claude subagent's transcript). */
   readOnly?: string | null;
+  /** The chat continues under this id (a Codex chat moved to another provider): views showing it go there. */
+  movedTo?: string | null;
 }
 
 export interface SendRequest {
@@ -37,7 +39,7 @@ export interface SendRequest {
   effort?: string | null;
   /** A new Claude chat's extended thinking. */
   thinking?: boolean | null;
-  /** A Crew bot's chat: its persona, own MCP server and tool limits (src/core/crew). Sent with every message. */
+  /** A Crew bot's chat: its persona, own MCP server and tool limits (src/core/teams/engine). Sent with every message. */
   setup?: ThreadSetup | null;
 }
 
@@ -45,7 +47,7 @@ export interface SendRequest {
 export type CrewAccess = 'talk' | 'read' | 'edit' | 'auto' | 'full';
 
 /**
- * A Crew bot's chat setup. Each backend applies it as hard as its engine allows (src/core/crew/engines/caps.ts):
+ * A Crew bot's chat setup. Each backend applies it as hard as its engine allows (src/core/teams/engine/caps.ts):
  * Claude = process flags, Codex = thread config, OpenCode = a hidden agent, Antigravity = a global MCP entry and a
  * hidden persona block in the message (it has no per-chat setup).
  */
@@ -79,6 +81,12 @@ export interface AgentSettingsProvider {
 }
 
 export type BackendChange = 'status' | 'conversations' | 'models' | 'commands' | 'settings' | 'controls';
+
+/**
+ * Where the app's hidden context (global context, Agent memory) goes on a message (the app's HiddenPlacement): in
+ * front, after a leading command, or held for the chat's next message (a command that goes alone).
+ */
+export type HiddenPlacement = 'front' | 'after' | 'hold';
 
 export interface AgentBackend {
   readonly kind: AgentKind;
@@ -125,6 +133,10 @@ export interface AgentBackend {
   search?(query: string): Promise<{ conversationId: string; snippet: string }[]>;
   /** Tool card actions (terminate a running command…). */
   toolAction?(conversationId: string, toolId: string, action: string): Promise<void>;
+  /** A card opened whose step came without its detail (ToolCall.detailPending): read that one step in full. */
+  toolDetail?(conversationId: string, toolId: string): Promise<void>;
+  /** Where the hidden context goes on a message starting with "/" (default: the host's rule from commands()). */
+  hiddenPlacement?(text: string): HiddenPlacement;
   /** Model sheet edit mode: put a model in another usage-limit group (null = automatic). */
   setQuotaGroup?(modelId: string, group: string | null): void;
   /** Footer ↻: run the prompt of this reply again (optional). May return a toast text. */

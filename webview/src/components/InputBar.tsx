@@ -8,6 +8,7 @@ import {
   editorContext,
   focusTick,
   incomingAttachments,
+  inputExpanded,
   pickAttachments,
   searchFiles,
   send,
@@ -16,6 +17,7 @@ import {
   sendMessage,
   setComposerInsert,
   setIncomingAttachments,
+  setInputExpanded,
   showToast,
   state,
   stop,
@@ -29,6 +31,7 @@ import { pathBaseName } from '../util/paths';
 import { quotaPillWindow } from '../theme';
 import { openAgentSettings, openSettings, setThemePanelOpen } from '../state/settings';
 import { slashMenuOpened } from '../state/skills';
+import { callActive, onCallButton } from '../voice/state';
 import { expandMentions, mentionLabel, mentionToken, shortenMentions, shortMentionText, splitPicked, type Mention } from '../util/mentions';
 
 export const [modelSheetOpen, setModelSheetOpen] = createSignal(false);
@@ -192,7 +195,8 @@ export function InputBar() {
   const [text, setText] = createSignal('');
   const [mentions, setMentions] = createSignal<Mention[]>([]);
   const [confirmStop, setConfirmStop] = createSignal(false);
-  const draftKey = () => state.chat.conversationId ?? `new:${state.chat.agent}`;
+  // a new chat's draft is the same for every agent: the text carries over when another agent is picked
+  const draftKey = () => state.chat.conversationId ?? 'new';
 
   // drafts per chat (with the files their `@` names stand for)
   createEffect(
@@ -269,12 +273,19 @@ export function InputBar() {
     return (!st || st.state === 'online') && !agentNeed(st);
   };
 
+  // the expand button shows from the third line on (or while the box is expanded)
+  const [tall, setTall] = createSignal(false);
   const autosize = () => {
     if (!ta) return;
     ta.style.height = 'auto';
-    ta.style.height = `${ta.scrollHeight}px`;
+    const lineHeight = parseFloat(getComputedStyle(ta).lineHeight) || 21;
+    // (the box has 16px of padding above and below its text)
+    setTall(ta.scrollHeight - 32 >= lineHeight * 2.5);
+    // expanded: the box fills the chat (CSS), its own height is not set
+    ta.style.height = inputExpanded() ? '' : `${ta.scrollHeight}px`;
     syncMirror();
   };
+  createEffect(on(inputExpanded, () => queueMicrotask(autosize), { defer: true }));
 
   // ---- the highlight layer behind the box: picked `@name`s marked, their path as the box's tooltip on hover
   const mirrorParts = createMemo(() => (mentions().length ? splitPicked(text(), mentions()) : null));
@@ -487,6 +498,12 @@ export function InputBar() {
         return;
       }
     }
+    // Escape shrinks an expanded box back (the app's back gesture)
+    if (e.key === 'Escape' && inputExpanded()) {
+      e.preventDefault();
+      setInputExpanded(false);
+      return;
+    }
     // Ctrl+Enter (Cmd+Enter on a Mac) makes a new line, like Shift+Enter; Enter alone sends
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) {
       e.preventDefault();
@@ -567,6 +584,20 @@ export function InputBar() {
             onBlur={() => setTimeout(() => setPopup(null), 150)}
             onPaste={onPaste}
           />
+          {/* expand / shrink, in the top-right corner beside the first line (from the third line on) */}
+          <Show when={inputExpanded() || tall()}>
+            <button
+              class="composer-expand"
+              title={inputExpanded() ? 'Shrink the text box (Esc)' : 'Expand the text box'}
+              aria-label={inputExpanded() ? 'Shrink the text box' : 'Expand the text box'}
+              onClick={() => {
+                setInputExpanded(!inputExpanded());
+                ta?.focus();
+              }}
+            >
+              <Icon name={inputExpanded() ? 'close_fullscreen' : 'open_in_full'} size={14} />
+            </button>
+          </Show>
           </div>
           <Show when={attachments().length || editorContext()}>
             <div class="composer-atts">
@@ -598,6 +629,18 @@ export function InputBar() {
                 <Icon name="chevron_down" size={14} class="model-pill-chev" />
               </button>
             </div>
+            {/* a live voice call with Antigravity about this chat (its voice mode); also while the agent works */}
+            <Show when={state.chat.agent === 'AGY' && !state.chat.readOnly}>
+              <button
+                class="call-btn"
+                classList={{ active: callActive() }}
+                title={callActive() ? 'Open voice call' : 'Start voice call'}
+                aria-label={callActive() ? 'Open voice call' : 'Start voice call'}
+                onClick={onCallButton}
+              >
+                <Icon name="headset_mic" size={18} />
+              </button>
+            </Show>
             <div class="send-slot">
               <Show
                 when={isRunning() && !canSend()}

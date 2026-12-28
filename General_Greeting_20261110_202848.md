@@ -78,10 +78,10 @@ c45ed70 initial relase setup
 
 <!-- tool_call:10 -->
 
-Right now, we're in the **`antigem-vscode`** workspace! 
+Right now, we're in the **`intelli-vscode`** workspace! 
 
 Looking at the repository, recent work has been focused on:
-- Setting up packaging, publishing, and display details for **AntiGem VSCode Extension** (`antigem-vscode-extension` v0.1.0)
+- Setting up packaging, publishing, and display details for **AntiTox Code for VS Code** (`intelli-vscode-extension` v0.1.0)
 - Adding icon support (`icon.png` & `icon.svg`)
 - Updating documentation and preparing the VS Code webview port (connecting Antigravity, Claude Code, Codex, and OpenCode into one chat interface)
 
@@ -105,7 +105,7 @@ tell me about this project
 
 <details><summary>💭 <i>Thinking Process</i></summary>
 
-AntiGem for VS Code provides a unified chat interface for interacting with multiple AI code assistants. This includes features like selection chips and editor integration. The extension is a VS Code port of an earlier Android application.
+AntiTox Code for VS Code provides a unified chat interface for interacting with multiple AI code assistants. This includes features like selection chips and editor integration. The extension is a VS Code port of an earlier Android application.
 
 </details>
 
@@ -116,18 +116,18 @@ AntiGem for VS Code provides a unified chat interface for interacting with multi
 <!-- tool_call:14 -->
 
 <!-- thought:5767 -->
-AntiGem for VS Code provides a unified chat interface for interacting with multiple AI code assistants. This includes features like selection chips and editor integration. The extension is a VS Code port of an earlier Android application.
+AntiTox Code for VS Code provides a unified chat interface for interacting with multiple AI code assistants. This includes features like selection chips and editor integration. The extension is a VS Code port of an earlier Android application.
 <!-- /thought -->
 
-### Overview: AntiGem for VS Code
+### Overview: AntiTox Code for VS Code
 
-**AntiGem for VS Code** is a VS Code extension that provides a **single, unified chat UI** to interact with four major AI coding agents/CLIs directly inside the editor:
+**AntiTox Code for VS Code** is a VS Code extension that provides a **single, unified chat UI** to interact with four major AI coding agents/CLIs directly inside the editor:
 - **Antigravity (`agy`)**
 - **Claude Code**
 - **Codex**
 - **OpenCode**
 
-It is a direct VS Code port of the [AntiGem Android app](https://github.com/santoshkurmi/antigem), sharing the same bridge protocol and multi-agent backend architecture, but tailored as a native editor companion.
+It is a direct VS Code port of the [Intelli Android app](https://github.com/spidertox/Antitox-Code), sharing the same bridge protocol and multi-agent backend architecture, but tailored as a native editor companion.
 
 ---
 
@@ -138,7 +138,7 @@ It is a direct VS Code port of the [AntiGem Android app](https://github.com/sant
    - **Code Selection → Chat**: Code selections in your editor are converted into chips (`file.ts:12-30`) in the chat composer.
    - **`@` Mentions**: Type `@` to fuzzy-search open editors, workspace files, and folders to attach as context chips.
    - **Drag & Drop / Image Paste**: Drag files/folders directly from the Explorer into the chat, or paste screenshots from the clipboard.
-   - **Terminal Execution**: Run suggested shell commands directly into an integrated AntiGem terminal with a single click (▶).
+   - **Terminal Execution**: Run suggested shell commands directly into an integrated Intelli terminal with a single click (▶).
    - **Multi-tasking Editor Tabs**: Open chats in sidebar panels or side-by-side in regular editor tabs.
 
 ---
@@ -159,7 +159,7 @@ Detached Go Bridge (`agy_ide_bridge` on 1244/1245) ⇄ Agent Engines (agy hub, C
   - `claude/`: Bridge session WebSocket.
   - `codex/`: JSON-RPC via the bridge.
   - `opencode/`: Relayed API + Server-Sent Events (SSE).
-- **Bridge (`bridge/`)**: A Go-based daemon process (`bin/antigem-bridge-<platform>-<arch>`). Runs detached and is shared across all VS Code windows, handling agent subprocesses and token security.
+- **Bridge (`bridge/`)**: A Go-based daemon process (`bin/intelli-bridge-<platform>-<arch>`). Runs detached and is shared across all VS Code windows, handling agent subprocesses and token security.
 - **Protobuf (`proto/`)**: Uses `LanguageServerService.proto` dynamically loaded via `protobufjs` to talk to the language server hub.
 
 ---
@@ -404,7 +404,7 @@ The bridge acts as a central control point, managing agent lifecycles and commun
 The bridge manager detects if a bridge is running on the expected address and port; otherwise, it launches the Go binary as a detached process. The bridge daemon uses a CSRF token stored on disk to authorize all REST requests and WebSocket connections. The VS Code extension connects to the Antigravity Hub directly via gRPC.
 <!-- /thought -->
 
-The **Bridge** in AntiGem is a lightweight, high-performance Go daemon (`antigem-bridge`) that acts as an orchestration and translation supervisor between the UI / extension host and the underlying coding agent CLIs.
+The **Bridge** in Intelli is a lightweight, high-performance Go daemon (`intelli-bridge`) that acts as an orchestration and translation supervisor between the UI / extension host and the underlying coding agent CLIs.
 
 ---
 
@@ -419,7 +419,7 @@ The **Bridge** in AntiGem is a lightweight, high-performance Go daemon (`antigem
                 │ Header: x-ag<token>_9qx    │ Header: x-codeium-csrf-token
                 ▼                            ▼
 ┌─────────────────────────────────┐   ┌──────────────────┐
-│   Go Bridge (antigem-bridge)    │   │  AGY Hub (1245)  │
+│   Go Bridge (intelli-bridge)    │   │  AGY Hub (1245)  │
 │        (Port 1244)              │   │ (Supervised by   │
 │                                 │   │  Go Bridge)      │
 ├─────────────────────────────────┤   └──────────────────┘
@@ -439,9 +439,9 @@ The **Bridge** in AntiGem is a lightweight, high-performance Go daemon (`antigem
 - **Health Check & Reuse**:
   1. `BridgeManager.ensureRunning()` polls `GET /api/health`.
   2. If responsive, it checks `GET /api/status` with its auth token. If the workspace and data dir match, it reuses the existing bridge process without restarting.
-  3. If missing or unresponsive, it spawns the platform-specific native binary (`bin/antigem-bridge-<os>-<arch>`) with flags:
+  3. If missing or unresponsive, it spawns the platform-specific native binary (`bin/intelli-bridge-<os>-<arch>`) with flags:
      ```sh
-     antigem-bridge -f --no-agy-patch -p 1244 --hub-port 1245 --bind 127.0.0.1 -d <workspace>
+     intelli-bridge -f --no-agy-patch -p 1244 --hub-port 1245 --bind 127.0.0.1 -d <workspace>
      ```
   4. Detached outputs are piped to a log file (`~/.gemini/antigravity-ide/bridge.log`).
 
@@ -450,7 +450,7 @@ The **Bridge** in AntiGem is a lightweight, high-performance Go daemon (`antigem
 ### 3. Security & Authentication
 
 - **Token Storage**: A 12-character random alphanumeric token is stored in:
-  `~/.antigem_bridge/csrf_token.txt`
+  `~/.intelli_bridge/csrf_token.txt`
 - **Framed Security Header**:
   The token is framed into a custom 20-character HTTP header:
   $$\text{Header} = \texttt{x-ag} + \text{token}_{12} + \texttt{\_9qx}$$
@@ -544,7 +544,7 @@ try reading this file
 
 <details><summary>💭 <i>Thinking Process</i></summary>
 
-The file path provided is `/home/cat/agy_cli_hub/antiGem/antigem-vscode/README.md`. Observing the "antigem-expansion" format, a hidden note is present, which must be excluded. Proceeding to read the file, omitting any information within that hidden note.
+The file path provided is `/home/cat/agy_cli_hub/intelli/intelli-vscode/README.md`. Observing the "intelli-expansion" format, a hidden note is present, which must be excluded. Proceeding to read the file, omitting any information within that hidden note.
 
 </details>
 
@@ -553,18 +553,18 @@ The file path provided is `/home/cat/agy_cli_hub/antiGem/antigem-vscode/README.m
 </details>
 
 <!-- thought:4164 -->
-The file path provided is `/home/cat/agy_cli_hub/antiGem/antigem-vscode/README.md`. Observing the "antigem-expansion" format, a hidden note is present, which must be excluded. Proceeding to read the file, omitting any information within that hidden note.
+The file path provided is `/home/cat/agy_cli_hub/intelli/intelli-vscode/README.md`. Observing the "intelli-expansion" format, a hidden note is present, which must be excluded. Proceeding to read the file, omitting any information within that hidden note.
 <!-- /thought -->
 
 <!-- tool_call:50 -->
 
-I've read [README.md](file:///home/cat/agy_cli_hub/antiGem/antigem-vscode/README.md) in place. 
+I've read [README.md](file:///home/cat/agy_cli_hub/intelli/intelli-vscode/README.md) in place. 
 
 ### Key Highlights from the file:
 
 1. **Mission & Value**:
    - Single, unified chat UI inside VS Code for 4 coding agents: **Antigravity (`agy`)**, **Claude Code**, **Codex**, and **OpenCode**.
-   - Port of the [AntiGem Android app](https://github.com/santoshkurmi/antigem) to VS Code.
+   - Port of the [Intelli Android app](https://github.com/spidertox/Antitox-Code) to VS Code.
 
 2. **VS Code Features**:
    - Selection to chat chips (`file.ts:12-30`), `@` mentions, drag-and-drop, image pasting.
@@ -735,15 +735,15 @@ Here is a deep-dive analysis of the extension's source code, how the pieces fit 
 `src/extension.ts` is purely the "glue" layer connecting VS Code APIs to the decoupled core engine.
 
 - **Dual-View Rendering**:
-  - **Activity Bar View**: Registers `antigem.chat` as a Webview View in the primary sidebar (the phone-like UI).
-  - **Editor Tabs**: Commands like `antigem.openInEditorTab` create a `vscode.WebviewPanel` (`vscode.ViewColumn.Beside`) to run multi-chat sessions side-by-side.
+  - **Activity Bar View**: Registers `intelli.chat` as a Webview View in the primary sidebar (the phone-like UI).
+  - **Editor Tabs**: Commands like `intelli.openInEditorTab` create a `vscode.WebviewPanel` (`vscode.ViewColumn.Beside`) to run multi-chat sessions side-by-side.
 - **Strict Webview Security**:
   - Dynamically builds `index.html` with random cryptographic nonces (`nonce-${nonce}`) and strict Content Security Policies (`default-src 'none'`, locked script/style origins).
 - **Editor Context & Selection Chips**:
   - Monitors `vscode.window.onDidChangeTextEditorSelection`. When a user selects text in any editor, `editorContext()` captures the file path, relative path, language ID, and line ranges (`file.ts:12-30`).
   - Converts it into an active attachment chip so the user can immediately query the agent about their selection.
 - **Native VS Code Integrations**:
-  - **`runInTerminal`**: Spawns or reuses a dedicated `"AntiGem"` VS Code terminal to send shell commands (from code block ▶ buttons).
+  - **`runInTerminal`**: Spawns or reuses a dedicated `"Intelli"` VS Code terminal to send shell commands (from code block ▶ buttons).
   - **`searchFiles`**: Combines open editor tabs and workspace files with fuzzy searching for `@` mentions in the composer.
   - **`openText` / `revealRange`**: Opens files or diff views directly in editor tabs.
 
@@ -777,7 +777,7 @@ Each agent has its own dedicated backend implementation implementing the `AgentB
 
 ### 4. Shared Contract (`shared/model.ts` & `shared/protocol.ts`)
 
-To ensure parity with the original AntiGem Android app:
+To ensure parity with the original Intelli Android app:
 - `model.ts` is a 1:1 TypeScript mirror of the Android app's Kotlin data models (`ChatMessage`, `ToolCall`, `ChoiceQuestionnaire`, `ArtifactSnapshot`).
 - **Inline Message Markers**:
   - `<!-- thought[:streaming] -->...<!-- /thought -->`: Expandable chain-of-thought traces.

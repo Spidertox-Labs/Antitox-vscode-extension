@@ -4,6 +4,8 @@ node_modules/
 dist/
 bin/
 *.vsix
+# intelli-web packages (scripts/package-web.mjs; attached to GitHub releases)
+web-release/
 .vscode-test/
 
 # Never ignore source code (transparency for reviewers)
@@ -15,3 +17,5 @@ bin/
 !webview/tsconfig.json
 !scripts/
 !BUILDING.md
+# the bridge source is copied in from ../agy_ide_bridge while packaging (scripts/package-target.mjs)
+bridge/

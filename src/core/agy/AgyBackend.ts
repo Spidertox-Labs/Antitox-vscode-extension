@@ -5,11 +5,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AiModel, ChatAttachment, ChatMessage, Conversation, QueuedMessage, ToolCall } from '../../../shared/model';
-import type { AgentStatus, ApprovalChoiceView, ApprovalView, ModelsState, QuestionView, SlashCommandView } from '../../../shared/protocol';
-import type { AgentBackend, BackendChange, ChatState, KeyValueStore, Logger, SendRequest, ThreadSetup } from '../types';
-import { AGY_CREW_SERVER, softPreamble } from '../crew/engines/agy';
+import type { AgentStatus, ApprovalChoiceView, ApprovalView, AttentionChatView, AttentionItemView, ChipDetailsView, ControlChipView, DetailTone, ModelsState, QuestionView, SlashCommandView } from '../../../shared/protocol';
+import { compactTokens, usageTone } from '../claude/protocol';
+import type { AgentBackend, BackendChange, ChatState, HiddenPlacement, KeyValueStore, Logger, SendRequest, ThreadSetup } from '../types';
+import { AGY_TEAM_SERVER, softPreamble } from '../teams/engine/agy';
 import type { BridgeManager } from '../bridge/BridgeManager';
-import { GrpcClient, GrpcError } from './grpc';
+import { GrpcError } from './grpc';
+import { hubClient, savedHubTransport, type HubCallClient, type HubTransportMode } from './hubTransport';
 import { HubRpc, decodeAs, encodeAs, lengthDelimited, patchMessage, rawFields } from './proto';
 import { CLIENT_MSG_TAG_PREFIX, TrajectoryEngine, interactionTypeOf } from './trajectory';
 import { attachedFilesBlock, cleanTitle, collapseExpansions } from '../text';
@@ -17,7 +19,9 @@ import { baseName, pathToUri, uriToPath } from '../paths';
 import { agySlashCommands, applyQuota, modelKey, parseQuotaSummary, type QuotaGroup } from './quota';
 import { AgySettings } from './AgySettings';
 import { AgyAccounts } from './accounts';
+import { contextLimitOf, groupedModels, levelRank, type ModelFamilyGroup } from './modelGroups';
 import { checkpoints } from '../checkpoints/client';
+import { CLOUD_CHAT_NO_VOICE, CallRefused } from './voice/call';
 
 const EMIT_INTERVAL_MS = 33;
 const DEFAULT_PROJECT_ID = 'default-cli-project';
@@ -29,9 +33,37 @@ const IMAGE_MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg'
 
 const isNumericEnum = (id: string) => /^\d+$/.test(id);
 const enumValue = (id: string) => (isNumericEnum(id) ? Number(id) : id);
+/** A command at the start of a message: "/name" followed by a space or the end. */
+const LEADING_COMMAND = /^\/([A-Za-z0-9][A-Za-z0-9_.:-]*)(?=\s|$)/;
 const tsMillis = (ts: any): number | null => (ts ? Number(ts.seconds ?? 0) * 1000 + Math.floor(Number(ts.nanos ?? 0) / 1e6) : null);
 const toFileUri = pathToUri;
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** The oldest agy Intelli supports well (the app's BridgeInfo.AGY_MIN_VERSION): an older one gets the Update agy chip. */
+const AGY_MIN_VERSION = '1.5.20';
+
+/** "1.5.4" is older than "1.5.20" (each part compared as a number; "1.5.20-beta" counts as 1.5.20). */
+function olderVersion(v: string, min: string): boolean {
+  const parts = (x: string) => x.split('.').map((p) => Number(/^\d+/.exec(p)?.[0] ?? 0));
+  const a = parts(v);
+  const b = parts(min);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) < (b[i] ?? 0);
+  return false;
+}
+
+/** The Custom preset option: opens Settings → Antigravity → Commands & Permissions (the host follows "settings:"). */
+const CUSTOM_PRESET = 'settings:agy.permissions';
+
+/** The preset chip's looks (the app's AgyChatControls: labels, descriptions, icons, the badges' colours as tones). */
+const PRESET_CHIP: Record<string, { label: string; description: string; icon: string; tone: ControlChipView['tone'] }> = {
+  default: { label: 'Default', description: 'Terminal commands require confirmation. Files outside workspace require confirmation.', icon: 'shield', tone: null },
+  machine: { label: 'Full machine', description: 'Terminal commands require confirmation. Full read/write access to all files on this computer.', icon: 'folder_open', tone: 'warn' },
+  turbo: { label: 'Turbo', description: 'Full auto-run: terminal commands execute immediately and all files can be accessed.', icon: 'bolt', tone: 'success' },
+  custom: { label: 'Custom', description: 'Configure terminal command execution and external filesystem permissions separately.', icon: 'tune', tone: 'accent' },
+};
+
+/** The context card's bar colours, one per part of the context. */
+const CONTEXT_COLORS = ['#6A9BCC', '#D97757', '#9C87D9', '#5BB98C', '#D9A84E', '#C96F9E', '#5FB3C2', '#8A8F98'];
 const stamp = () => {
   const now = Date.now();
   return { seconds: Math.floor(now / 1000), nanos: (now % 1000) * 1e6 };
@@ -208,6 +240,10 @@ class AgySession {
   localConversation: Conversation | null = null;
   /** The live stream delivered a frame (its run state wins over the summary's, as the app's StreamRunState). */
   hasFrames = false;
+  /** A `/compact` sent from here runs: "Compacting the conversation…" until its checkpoint arrives or the run ends. */
+  compacting = false;
+  /** A queued `/compact` (its message tag): the label shows once the hub has taken it and runs. */
+  compactTag: string | null = null;
   private ac: AbortController | null = null;
   private emitTimer: NodeJS.Timeout | null = null;
   private lastFrameAt = 0;
@@ -311,8 +347,9 @@ class AgySession {
       approvals: pending.map((t) => approvalView(t, this.engine.activeStep(t.stepIndex ?? Number(t.id)))),
       question: asking ? ({ key: asking.id, agent: 'AGY', questionnaire: asking.questionnaire! } satisfies QuestionView) : null,
       artifacts: this.engine.artifacts,
-      workingLabel: null,
+      workingLabel: this.compacting ? 'Compacting the conversation…' : null,
       notice: this.backend.noticeFor(this),
+      controls: this.backend.controls(this.id),
       modelId,
     };
   }
@@ -377,6 +414,16 @@ class AgySession {
             this.hasFrames = true;
             backoff = 1000;
             if (resp.update) this.engine.ingestAgentStateUpdate(resp.update);
+            // a queued /compact the hub took and runs now
+            if (this.compactTag && this.engine.hasSeenClientTag(this.compactTag)) {
+              this.compactTag = null;
+              if (this.engine.isRunning) this.compacting = true;
+            }
+            // a compaction finished (or the run that would have made it ended): the label goes
+            if (this.engine.takeLiveCheckpoints() > 0 || (this.compacting && !this.engine.isRunning && !this.optimisticTag)) this.compacting = false;
+            // the stream leaves a checkpoint's summary and counts out: read them for its summary row
+            const checkpoints = this.engine.takeCheckpointsToLoad();
+            if (checkpoints.length) void this.backend.loadCheckpointDetails(this, checkpoints);
             this.knownOnHub = true;
             this.isLoading = false;
             this.error = null;
@@ -490,6 +537,56 @@ const SCOPES: Record<string, string> = {
   global: 'PERMISSION_SCOPE_GLOBAL',
 };
 
+/** The HandleCascadeUserInteraction answer to waiting step [step] (its interaction kind decides the shape). */
+function interactionFor(step: any, stepIndex: number, trajectoryId: string, allow: boolean, scope: string, denyText: string): Record<string, unknown> {
+  const type = interactionTypeOf(step);
+  const ri = step?.requested_interaction ?? {};
+  const interaction: Record<string, unknown> = { trajectory_id: trajectoryId, step_index: stepIndex };
+  switch (type) {
+    case 'permission':
+      interaction.permission = { allow, scope, user_deny_instruction: allow ? '' : denyText };
+      break;
+    case 'file_permission':
+      interaction.file_permission = { allow, scope, absolute_path_uri: ri.file_permission?.absolute_path_uri ?? '' };
+      break;
+    case 'deploy':
+      interaction.deploy = { cancel: !allow };
+      break;
+    case 'elicitation':
+      interaction.elicitation = { action: allow ? 'accept' : 'decline', content_json: '' };
+      break;
+    case 'run_command': {
+      const cmd = step?.run_command?.proposed_command_line || step?.run_command?.command_line || '';
+      interaction.run_command = { confirm: allow, proposed_command_line: cmd, submitted_command_line: cmd };
+      break;
+    }
+    default:
+      // mcp, read_url_content, browser_action, approval_interaction and the other confirm-only kinds
+      interaction[type] = { confirm: allow };
+  }
+  return interaction;
+}
+
+/** A waiting step of the summaries stream as the pet's glance shows it (the app's AttentionHub.agyItem). */
+function agyAttentionItem(step: any, index: number): AttentionItemView {
+  const meta = step?.metadata;
+  const name: string = meta?.tool_call?.name ?? '';
+  const run = step?.run_command;
+  const question = !!step?.ask_question || !!step?.requested_interaction?.ask_question;
+  const mcp = !!step?.mcp_tool || name.startsWith('mcp_') || name === 'call_mcp_tool';
+  const text: string = run?.command_line?.trim() || run?.proposed_command_line?.trim() || meta?.tool_summary?.trim() || name;
+  return {
+    id: String(index),
+    kind: question ? 'question' : 'approval',
+    tool: mcp ? 'mcp' : run ? 'run_command' : name,
+    text: (text.split('\n')[0] ?? '').slice(0, 300),
+    detail: '',
+    options: [],
+    since: Date.now(),
+    answerable: !question,
+  };
+}
+
 const ALWAYS_CHOICES: ApprovalChoiceView[] = [
   { id: 'conversation', label: 'For this conversation', description: "Don't ask again in this chat" },
   { id: 'project', label: 'In this workspace', description: "Don't ask again in this project" },
@@ -588,6 +685,12 @@ export class AgyBackend implements AgentBackend {
   private quotaGroups: QuotaGroup[] = [];
   private refreshing = false;
   private slash: SlashCommandView[] = agySlashCommands(null);
+  /** The hub's commands and skills by lowercase name, as the hub described them (a sent command carries its info back). */
+  private slashInfos = new Map<string, any>();
+  /** The Update agy chip was answered: hidden until VS Code starts again ("don't ask again" is saved). */
+  private agyUpdateSnoozed = false;
+  /** The folder of the chat the "/" list is read for (its skills depend on it). */
+  private slashFolderPath: string | null = null;
   private countdownTimer: NodeJS.Timeout | null = null;
   private quotaAfterRunTimer: NodeJS.Timeout | null = null;
   /** When the usage limits were last read. */
@@ -600,7 +703,9 @@ export class AgyBackend implements AgentBackend {
   private hubDetail: string | null = 'Starting Antigravity…';
   private csrf = '';
   private rpc: HubRpc;
-  private client: GrpcClient;
+  private client: HubCallClient;
+  /** The hub transport this connection uses (Settings → Account & CLI → WebSocket connection; gRPC by default). */
+  private transport: HubTransportMode;
   private started = false;
   private disposed = false;
   private summariesAc: AbortController | null = null;
@@ -613,6 +718,13 @@ export class AgyBackend implements AgentBackend {
   private rawAnnotations = new Map<string, Uint8Array>();
   /** Per chat, from the summaries: the hub's summary text and background work. */
   private summaryInfo = new Map<string, { summary: string; backgroundTasks: number; subagents: boolean }>();
+  /** The pet's attention feed for Antigravity chats (the app's AttentionHub.onAgySummary): working / waiting / done. */
+  private attn = new Map<string, AttentionChatView>();
+  /** Each waiting step as the summaries stream sent it, to answer it without opening the chat; and its trajectory. */
+  private attnSteps = new Map<string, { trajectoryId: string; steps: Map<string, any> }>();
+  private attnEnd = new Map<string, NodeJS.Timeout>();
+  /** The host's AttentionFeed listens here. */
+  attentionChanged: (() => void) | null = null;
   /** Text of chats opened in this run (drawer deep search), newest last. */
   private textIndex = new Map<string, string>();
 
@@ -620,12 +732,14 @@ export class AgyBackend implements AgentBackend {
     readonly bridge: BridgeManager,
     readonly store: KeyValueStore,
     readonly log: Logger,
-    private opts: { openUrl: (url: string) => void; openFile?: (path: string) => void } = { openUrl: () => undefined },
+    private opts: { openUrl: (url: string) => void; openFile?: (path: string) => void; copy?: (text: string) => void } = { openUrl: () => undefined },
   ) {
     this.settings = new AgySettings(this);
     this.accounts = new AgyAccounts(bridge, { changed: () => this.notifySettings(), accountChanged: () => void this.accountChanged(), log });
     this.media = new HubMedia(this);
-    this.client = new GrpcClient({ baseUrl: bridge.hubUrl, headers: (): Record<string, string> => (this.csrf ? { 'x-codeium-csrf-token': this.csrf } : {}) });
+    this.transport = savedHubTransport(store);
+    if (this.transport === 'websocket') log('[agy] hub connection: WebSocket');
+    this.client = this.newClient();
     this.rpc = new HubRpc(this.client);
     this.selectedModel = store.get<string>('agy.model') ?? null;
   }
@@ -659,6 +773,7 @@ export class AgyBackend implements AgentBackend {
       setupPage: 'agy.cli',
       // the hub runs but nobody is signed in to Google: the chat offers "Sign in"
       signedOut: this.hubState === 'online' && signedIn === false,
+      signIn: this.settings.signInProgress(),
     };
   }
 
@@ -781,6 +896,33 @@ export class AgyBackend implements AgentBackend {
       this.bridge.state = 'stopped';
       this.setHub('offline', `Bridge not reachable: ${errText(e)}`);
     }
+  }
+
+  private newClient(): HubCallClient {
+    return hubClient(this.transport, { baseUrl: this.bridge.hubUrl, headers: (): Record<string, string> => (this.csrf ? { 'x-codeium-csrf-token': this.csrf } : {}) }, this.log);
+  }
+
+  /** The hub transport in use (the saved one applies from the next connection: reconnectHub). */
+  hubTransportInUse(): HubTransportMode {
+    return this.transport;
+  }
+
+  /**
+   * The WebSocket connection switch's Reconnect: the connection starts again on the saved transport, and every list,
+   * the account and each open chat's stream are read again (as after a hub restart). Calls running on the old one end
+   * on it. Only the user switches transports; nothing here does it on errors.
+   */
+  reconnectHub(): HubTransportMode {
+    const old = this.client;
+    this.transport = savedHubTransport(this.store);
+    this.client = this.newClient();
+    this.rpc = new HubRpc(this.client);
+    old.close();
+    // bytes read over one transport are not written back over the other (the WebSocket's carry its kept JSON keys)
+    this.rawAnnotations.clear();
+    this.log(`[agy] hub connection switched to ${this.transport === 'websocket' ? 'the WebSocket' : 'gRPC'}`);
+    if (this.hubState === 'online') this.reconnectAll();
+    return this.transport;
   }
 
   invalidateCsrf() {
@@ -1044,6 +1186,7 @@ export class AgyBackend implements AgentBackend {
       this.convs.delete(id);
       this.rawAnnotations.delete(id);
       this.summaryInfo.delete(id);
+      this.forgetAttention(id);
     }
     for (const [cid, s] of Object.entries<any>(resp.updates ?? {})) {
       const annTitle = s.annotations?.title?.trim() ? s.annotations.title : null;
@@ -1082,6 +1225,7 @@ export class AgyBackend implements AgentBackend {
         archived: s.annotations?.archived === true,
         cloudProjectId: s.cloud ? (meta?.project_id ?? '') : null,
       });
+      this.onAttentionSummary(cid, s);
       const sess = this.sessions.get(cid);
       if (sess) {
         sess.knownOnHub = true;
@@ -1113,6 +1257,246 @@ export class AgyBackend implements AgentBackend {
     if (!streamBusy && !conv.notFullyIdle && !info?.backgroundTasks && !info?.subagents) return null;
     const what = info?.subagents ? 'Subagents are' : info?.backgroundTasks ? `${info.backgroundTasks} background task${info.backgroundTasks === 1 ? ' is' : 's are'}` : 'Background work is';
     return `${what} still running: new messages wait until ${info?.subagents || (info?.backgroundTasks ?? 0) > 1 ? 'they finish' : 'it finishes'}`;
+  }
+
+  // ---------- controls strip (the app's AgyControlsStrip) ----------
+
+  /** The hub's settings, agy's version or a chat's model changed: every strip shows it. */
+  notifyControls() {
+    this.changed('controls');
+    for (const s of this.sessions.values()) if (s.listeners.size) s.scheduleEmit();
+  }
+
+  /** The model a chat's strip is about: the chat's own, else the picker's. */
+  private stripModel(conversationId: string | null): AiModel | undefined {
+    const id = (conversationId ? this.chatModels.get(conversationId) : null) ?? this.selectedId();
+    return id ? this.modelList.find((m) => m.id === id || m.key === id) : undefined;
+  }
+
+  /** A model's thinking levels, low to high, when the hub groups it by level (Gemini 4 Hydrogen: Low … Extra High). */
+  private levelsOf(m: AiModel | undefined): AiModel[] {
+    if (!m?.groupKey) return [];
+    return this.modelList.filter((x) => x.groupKey === m.groupKey).sort((a, b) => levelRank(a.levelKey) - levelRank(b.levelKey));
+  }
+
+  /** A chat's context reading: tokens used of the model's window (the chosen model's own limit wins: a switch shows at once). */
+  private contextOf(s: AgySession | undefined): { used: number; max: number; usage: any } | null {
+    const u = s?.engine.contextUsage;
+    if (!s || !u || !(Number(u.max_context_tokens) > 0)) return null;
+    const max = this.stripModel(s.id)?.contextLimit || Number(u.max_context_tokens);
+    return { used: Number(u.estimated_tokens_used ?? 0), max, usage: u };
+  }
+
+  /** agy is older than AGY_MIN_VERSION and the user has not answered the update chip for this minimum. */
+  private agyOutdated(): string | null {
+    const v = this.settings.cliVersion();
+    if (!v || this.agyUpdateSnoozed || this.store.get<string>('agy.updateDeclinedFor') === AGY_MIN_VERSION) return null;
+    return olderVersion(v, AGY_MIN_VERSION) ? v : null;
+  }
+
+  /**
+   * The chat's chips: the command permission preset (the hub's own setting; not for a cloud chat, the hub's presets
+   * don't apply there), the thinking level of a model the hub groups by level, the context window once the hub sent
+   * a reading, Browser (agy's own web page) and, while agy is too old, Update agy. A chip whose value is not known yet
+   * is left out.
+   */
+  controls(conversationId: string | null): ControlChipView[] {
+    const chips: ControlChipView[] = [];
+    const s = conversationId ? this.sessions.get(conversationId) : undefined;
+    const conv = conversationId ? (this.convs.get(conversationId) ?? s?.localConversation ?? null) : null;
+    const cloud = conv?.cloudProjectId != null;
+    const old = this.hubState === 'online' ? this.agyOutdated() : null;
+    if (old)
+      chips.push({
+        id: 'agyUpdate',
+        label: `Update agy`,
+        title: 'Update Antigravity CLI',
+        note: `agy ${old} is installed on this computer. Intelli needs agy ${AGY_MIN_VERSION} or newer for better support.`,
+        kind: 'select',
+        value: '',
+        options: [
+          { value: 'settings:agy.cli', label: 'Update', description: 'Opens Account & CLI: press Check for updates there' },
+          { value: 'later', label: 'Not now', description: 'Asks again the next time VS Code starts' },
+          { value: 'never', label: "No, don't ask again", description: `Until Intelli needs a newer agy than ${AGY_MIN_VERSION}` },
+        ],
+        icon: 'warning',
+        tone: 'warn',
+      });
+    const preset = cloud ? null : this.settings.chipPreset();
+    if (preset) {
+      const p = PRESET_CHIP[preset] ?? PRESET_CHIP.custom;
+      chips.push({
+        id: 'preset',
+        label: p.label,
+        title: 'Commands & Permissions',
+        note: this.settings.projectsWithOwnPreset()
+          ? 'For every Antigravity chat. A project with its own preset (Settings → Commands & Permissions) uses that instead.'
+          : 'For every Antigravity chat.',
+        kind: 'select',
+        value: preset === 'custom' ? CUSTOM_PRESET : preset,
+        options: (['default', 'machine', 'turbo', 'custom'] as const).map((k) => ({
+          value: k === 'custom' ? CUSTOM_PRESET : k,
+          label: PRESET_CHIP[k].label,
+          description: PRESET_CHIP[k].description,
+        })),
+        icon: p.icon,
+        tone: p.tone,
+      });
+    }
+    const model = this.stripModel(conversationId);
+    const levels = this.levelsOf(model);
+    if (model && levels.length > 1)
+      chips.push({
+        id: 'thinking',
+        label: `Thinking · ${model.tier || model.levelKey}`,
+        title: 'Thinking',
+        note: `How long ${model.baseName || model.displayName} thinks`,
+        kind: 'select',
+        value: model.id,
+        options: levels.map((m) => ({ value: m.id, label: m.tier || m.levelKey || m.displayName, description: m.description || m.displayName })),
+        icon: 'psychology',
+        tone: 'accent',
+      });
+    const ctx = this.contextOf(s);
+    if (ctx)
+      chips.push({
+        id: 'context',
+        label: `Context ${Math.floor((ctx.used * 100) / ctx.max)}%`,
+        title: 'Context window',
+        kind: 'info',
+        value: String(ctx.used),
+        icon: 'data_usage',
+        tone: usageTone(ctx.used / ctx.max),
+      });
+    if (!cloud)
+      chips.push({ id: 'browser', label: 'Browser', title: 'Open in a browser', kind: 'info', value: '', icon: 'language', tone: 'muted' });
+    return chips;
+  }
+
+  /** The context chip's card (`/context`) and the Browser chip's. */
+  async chipDetails(conversationId: string | null, id: string): Promise<ChipDetailsView | null> {
+    if (id === 'browser') return this.browserCard(conversationId);
+    if (id !== 'context') return null;
+    const s = conversationId ? this.sessions.get(conversationId) : undefined;
+    const model = conversationId ? this.stripModel(conversationId) : undefined;
+    const base = { chipId: id, conversationId, title: 'Context window', subtitle: model ? `Antigravity · ${model.displayName}` : 'Antigravity' };
+    const ctx = this.contextOf(s);
+    if (!s || !ctx) return { ...base, note: 'Context usage shows once this chat has a reply.' };
+    const { used, max, usage } = ctx;
+    const fraction = used / max;
+    const tone: DetailTone = fraction >= 0.9 ? 'error' : fraction >= 0.7 ? 'warn' : 'ok';
+    const groups = ((usage.token_groups ?? []) as any[]).filter((g) => Number(g.num_tokens) > 0).sort((a, b) => Number(b.num_tokens) - Number(a.num_tokens));
+    const rows: { label: string; value: string }[] = [];
+    for (const g of groups)
+      for (const c of ((g.children ?? []) as any[]).filter((c) => Number(c.num_tokens) > 0).sort((a, b) => Number(b.num_tokens) - Number(a.num_tokens)))
+        rows.push({ label: `${g.name} › ${c.name}`, value: compactTokens(Number(c.num_tokens)) });
+    const canCompact = this.slashInfos.has('compact') && !s.compacting && !s.busy().running;
+    const notes = [
+      usage.estimated_after_compaction ? 'Estimated after the last compaction: exact once the next reply comes.' : null,
+      canCompact ? 'Compact now summarizes the conversation so far to free up context: from then on the model works from that summary instead of the full history.' : null,
+    ].filter(Boolean);
+    return {
+      ...base,
+      headline: { value: `${compactTokens(used)} / ${compactTokens(max)} tokens`, caption: `${Math.floor(fraction * 100)}% used`, tone },
+      breakdown: {
+        total: Math.max(max, used),
+        parts: [
+          ...groups.map((g, i) => ({ label: String(g.name), value: Number(g.num_tokens), text: compactTokens(Number(g.num_tokens)), color: CONTEXT_COLORS[i % CONTEXT_COLORS.length] })),
+          { label: 'Free space', value: Math.max(0, max - used), text: compactTokens(Math.max(0, max - used)), free: true },
+        ],
+      },
+      rows,
+      note: notes.join(' ') || null,
+      actions: canCompact ? [{ id: 'compact', label: 'Compact now' }] : [],
+    };
+  }
+
+  /** Browser chip: a one-time sign-in link to agy's own web page on this chat (the bridge's /api/agy/web). */
+  private async browserCard(conversationId: string | null): Promise<ChipDetailsView> {
+    const base = { chipId: 'browser', conversationId, title: 'Open in a browser' };
+    const link = await this.webLink(conversationId);
+    if (!link.web_enabled)
+      return {
+        ...base,
+        note: "Browser access is off. Turn it on to open Antigravity's own web page, with the same chats, in a browser on this computer.",
+        actions: [{ id: 'enable', label: 'Turn on and open', primary: true }],
+      };
+    if (!link.success) return { ...base, error: link.hub_online === false ? 'The Antigravity hub is not running. Start it and try again.' : link.error || 'Could not get the link' };
+    return {
+      ...base,
+      note: `Antigravity's web page opens ${this.webCascade(conversationId) ? 'on this chat' : 'on its home page'}. The link works once, for 2 minutes; the browser then stays signed in for 30 days.`,
+      actions: [{ id: 'open', label: 'Open in your browser', primary: true }, ...(this.opts.copy ? [{ id: 'copy', label: 'Copy the link' }] : [])],
+    };
+  }
+
+  /** The chat the web page opens on: one the hub knows (with messages); a new chat opens the home page. */
+  private webCascade(conversationId: string | null): string | null {
+    if (!conversationId) return null;
+    const s = this.sessions.get(conversationId);
+    return this.convs.has(conversationId) || s?.knownOnHub ? conversationId : null;
+  }
+
+  private async webLink(conversationId: string | null): Promise<{ success?: boolean; web_enabled?: boolean; hub_online?: boolean; url?: string; error?: string }> {
+    const cascade = this.webCascade(conversationId);
+    const res = await this.bridge.fetch(`/api/agy/web${cascade ? `?cascade=${encodeURIComponent(cascade)}` : ''}`, { signal: AbortSignal.timeout(15_000) });
+    const text = await res.text();
+    if (!text.trimStart().startsWith('{')) {
+      if (res.status === 404) throw new Error('The bridge is older than the extension: restart it (Settings → Bridge & connection).');
+      throw new Error(text.trim().slice(0, 200) || `The bridge answered HTTP ${res.status}`);
+    }
+    return JSON.parse(text);
+  }
+
+  async setControl(conversationId: string | null, id: string, value: string) {
+    const s = conversationId ? this.sessions.get(conversationId) : undefined;
+    if (id === 'context' && value === 'action:compact') {
+      if (!conversationId || !s) return;
+      await this.send({ conversationId, isNew: false, text: '/compact', attachments: [], modelId: null, workspaceUri: null });
+      return;
+    }
+    if (id === 'browser' && (value === 'action:open' || value === 'action:enable' || value === 'action:copy')) {
+      try {
+        if (value === 'action:enable') {
+          const res = await this.bridge.fetch('/api/agy/web/settings', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ enabled: true }),
+            signal: AbortSignal.timeout(15_000),
+          });
+          const o = (await res.json().catch(() => ({}))) as { success?: boolean; enabled?: boolean; error?: string };
+          if (!o.success || !o.enabled) throw new Error(o.error || 'the bridge did not turn it on');
+        }
+        const link = await this.webLink(conversationId);
+        if (!link.success || !link.url) throw new Error(link.hub_online === false ? 'The Antigravity hub is not running. Start it and try again.' : link.error || 'Could not get the link');
+        if (value === 'action:copy' && this.opts.copy) {
+          this.opts.copy(link.url);
+          this.notify('info', 'Link copied: it works once, for 2 minutes');
+        } else this.openUrl(link.url);
+      } catch (e) {
+        this.notify('error', `Browser: ${errText(e)}`);
+      }
+      return;
+    }
+    if (value === 'details' || value === 'run' || value.startsWith('action:')) return;
+    if (id === 'preset') {
+      try {
+        await this.settings.setChipPreset(value);
+      } catch (e) {
+        this.notify('error', `Could not change the preset: ${errText(e)}`);
+      }
+      return;
+    }
+    if (id === 'thinking') {
+      this.selectModel(conversationId, value);
+      this.notifyControls();
+      return;
+    }
+    if (id === 'agyUpdate') {
+      if (value === 'never') this.store.set('agy.updateDeclinedFor', AGY_MIN_VERSION);
+      this.agyUpdateSnoozed = true;
+      this.notifyControls();
+      // (Update: the host opens Account & CLI, the option's value is "settings:agy.cli")
+    }
   }
 
   // ---------- models ----------
@@ -1161,8 +1545,10 @@ export class AgyBackend implements AgentBackend {
   }
 
   /** Opening the "/" menu asks the hub for its skills again (the app's SlashCommandsCache.refresh). */
-  slashFolder(_folder: string | null, opened: boolean) {
-    if (opened && this.hubState === 'online') this.refreshCommands();
+  slashFolder(folder: string | null, opened: boolean) {
+    const moved = folder !== this.slashFolderPath;
+    this.slashFolderPath = folder;
+    if ((opened || moved) && this.hubState === 'online') this.refreshCommands();
   }
 
   /** Skills or plugins changed (Settings → Antigravity → Skills from GitHub): the "/" list is read again. */
@@ -1170,13 +1556,110 @@ export class AgyBackend implements AgentBackend {
     void this.loadCommands();
   }
 
-  private async loadCommands() {
-    try {
-      const res = await this.call('GetAllSkills', {});
-      this.slash = agySlashCommands(res);
-      this.changed('commands');
-    } catch (e) {
-      this.log(`[agy] skills: ${errText(e)}`);
+  /**
+   * Antigravity's "/" menu: the commands and skills the hub lists (GetSlashCommands, the list the agy CLI shows). A
+   * sent message that starts with one of them goes out as its scope item (see leadingCommands): the hub runs a command
+   * only that way, never from plain text. When the hub can't list them: its skills and the known commands, sent as typed.
+   */
+  private loadingCommands: Promise<void> | null = null;
+  private loadCommands(): Promise<void> {
+    if (this.loadingCommands) return this.loadingCommands;
+    this.loadingCommands = (async () => {
+      try {
+        const modelId = this.selectedId();
+        // without a chat the hub lists its commands only for a model (the list follows once the models are read)
+        if (!modelId) throw new Error('no model yet');
+        const res = await this.call<any>('GetSlashCommands', {
+          // without a chat the hub needs the model ("plan model not specified" otherwise)
+          cascade_config: { planner_config: { requested_model: modelId ? { model: enumValue(modelId) } : undefined } },
+          workspace_uris: this.slashFolderPath ? [pathToUri(this.slashFolderPath)] : [],
+          // the agent messages run as, so the list matches what a sent command reaches
+          custom_agent_spec: { builtin_agent: { default_agent: { is_google: false, is_interactive: true } } },
+        });
+        const infos = new Map<string, any>();
+        const items: SlashCommandView[] = [];
+        for (const d of res?.commands ?? []) {
+          const info = d?.info;
+          const name = String(info?.name ?? '').trim();
+          if (!name || infos.has(name.toLowerCase())) continue;
+          infos.set(name.toLowerCase(), info);
+          const desc = String(d.description ?? '')
+            .split('\n')
+            .map((l: string) => l.trim())
+            .find(Boolean);
+          const args = (d.arguments ?? []).map((a: any) => (a.required ? `<${a.name}>` : `[${a.name}]`)).join(' ');
+          const plugin = info.plugin ? String(info.plugin.display_name || info.plugin.name || '').trim() : '';
+          items.push({
+            command: `/${name}`,
+            description: desc ?? (String(d.title ?? '').trim() || null),
+            kind: info.type === 'SLASH_COMMAND_TYPE_SKILL' ? 'skill' : 'command',
+            ...(plugin ? { pluginName: plugin } : {}),
+            ...(args ? { argumentHint: args } : {}),
+          });
+        }
+        if (!infos.size) throw new Error('the hub listed no commands');
+        this.slashInfos = infos;
+        this.slash = items.sort((a, b) => a.command.localeCompare(b.command));
+        this.changed('commands');
+      } catch (e) {
+        if (errText(e) !== 'no model yet') this.log(`[agy] slash commands: ${errText(e)}`);
+        if (this.slashInfos.size) return;
+        try {
+          const res = await this.call('GetAllSkills', {});
+          this.slash = agySlashCommands(res);
+          this.changed('commands');
+        } catch (e2) {
+          this.log(`[agy] skills: ${errText(e2)}`);
+        }
+      }
+    })().finally(() => {
+      this.loadingCommands = null;
+    });
+    return this.loadingCommands;
+  }
+
+  /**
+   * The hub's commands at the start of [text] and the text after them (`/plan /grill-me fix it` → plan, grill-me and
+   * "fix it"), the way the agy CLI reads a prompt. Only names the hub listed count, so anything else stays text.
+   */
+  private leadingCommands(text: string): { infos: any[]; rest: string } | null {
+    let rest = text.trimStart();
+    const infos: any[] = [];
+    while (rest.startsWith('/')) {
+      const m = LEADING_COMMAND.exec(rest);
+      const info = m ? this.slashInfos.get(m[1].toLowerCase()) : undefined;
+      if (!m || !info) break;
+      infos.push(info);
+      rest = rest.slice(m[0].length).trimStart();
+    }
+    return infos.length ? { infos, rest } : null;
+  }
+
+  /**
+   * Where the hidden context goes on a message (the app's HiddenPlacement): a hub command must be the message's first
+   * item, so the context goes after it when text follows (the agent answers that text), or waits for the next message
+   * when the command goes alone, and always for `/compact` (the summary replaces the history; the context goes again
+   * after it). Other "/" text keeps the context after it.
+   */
+  hiddenPlacement(text: string): HiddenPlacement {
+    const lead = this.leadingCommands(text);
+    if (!lead) return 'after';
+    if (lead.infos.some((i) => String(i.name).toLowerCase() === 'compact')) return 'hold';
+    return lead.rest.trim() ? 'after' : 'hold';
+  }
+
+  /** Reads the checkpoints' summaries and counts (the live stream leaves them out) and shows them in their rows. */
+  async loadCheckpointDetails(s: AgySession, stepIndices: number[]) {
+    for (const index of stepIndices) {
+      try {
+        const steps = await this.fullStepCandidates(s.id, index);
+        const checkpoint = steps.find((st) => st?.checkpoint && (st.checkpoint.session_summary || st.checkpoint.included_step_index_end || st.checkpoint.checkpoint_index))?.checkpoint ?? steps[0]?.checkpoint;
+        if (!checkpoint) continue;
+        s.engine.applyCheckpointDetails(index, checkpoint);
+        s.scheduleEmit();
+      } catch (e) {
+        this.log(`[agy] checkpoint ${index}: ${errText(e)}`);
+      }
     }
   }
 
@@ -1207,8 +1690,11 @@ export class AgyBackend implements AgentBackend {
 
   private async loadModels(force = false) {
     try {
-      const res = await this.call('GetAvailableModels', { force_refresh: force });
+      // raw, for the thinking-level families (a field this proto copy does not know)
+      const raw = await this.callHubRaw('GetAvailableModels', encodeAs('GetAvailableModelsRequest', { force_refresh: force }));
+      const res = decodeAs('GetAvailableModelsResponse', raw);
       const r = res.response ?? {};
+      const families = groupedModels(raw);
       const map: Record<string, any> = r.models ?? {};
       const sorts: any[] = r.agent_model_sorts?.length ? r.agent_model_sorts : (r.battle_mode_model_sorts ?? []);
       const ids: string[] = [];
@@ -1227,17 +1713,31 @@ export class AgyBackend implements AgentBackend {
         if (!d || d.disabled || d.is_internal) continue;
         const displayName: string = d.display_name || key;
         const id = d.model && d.model !== 'MODEL_UNSPECIFIED' ? String(d.model) : key;
-        const tm = /^(.*?)\s*\((High|Medium|Low|Med|Thinking)\)$/i.exec(displayName);
+        // the hub's own family and thinking level ("gemini-4-hydrogen" + "xhigh" = Extra High) when it groups them;
+        // an older hub without groups: read from the name ("Gemini 3.8 Flash (Low)")
+        let grouped: { family: ModelFamilyGroup; level: { key: string; name: string } } | null = null;
+        for (const g of families) {
+          const level = g.levels.find((l) => key === `${g.key}-${l.key}`);
+          if (level) {
+            grouped = { family: g, level };
+            break;
+          }
+        }
+        const tm = grouped || families.length ? null : /^(.*?)\s*\((High|Medium|Low|Med|Thinking)\)$/i.exec(displayName);
         list.push({
           id,
           key,
           displayName,
           family: /claude/i.test(displayName + key) ? 'CLAUDE' : 'GEMINI',
           description: d.description ?? '',
-          isDefault: false,
-          baseName: tm ? tm[1].trim() : displayName,
-          tier: tm ? tm[2].charAt(0).toUpperCase() + tm[2].slice(1) : null,
+          // the hub's default model: a family's row picks this level when there is no other to keep
+          isDefault: key === r.default_agent_model_id,
+          baseName: grouped ? grouped.family.name || displayName : tm ? tm[1].trim() : displayName,
+          tier: grouped ? grouped.level.name : tm ? tm[2].charAt(0).toUpperCase() + tm[2].slice(1) : null,
           group: groupOf.get(key) ?? null,
+          groupKey: grouped?.family.key ?? null,
+          levelKey: grouped?.level.key ?? null,
+          contextLimit: contextLimitOf(d),
         });
       }
       if (!list.length) return;
@@ -1249,6 +1749,8 @@ export class AgyBackend implements AgentBackend {
         s.scheduleEmit();
       }
       this.changed('models');
+      // the hub lists its commands only for a model: read them now if that had to wait
+      if (!this.slashInfos.size) this.refreshCommands();
     } catch (e) {
       this.log(`[agy] models: ${errText(e)}`);
     }
@@ -1290,7 +1792,8 @@ export class AgyBackend implements AgentBackend {
 
   /** The model a message to `id` uses: the chat's own, else the one the view sent, else the picker's. */
   private modelOfChat(id: string, requested?: string | null): string {
-    return this.chatModels.get(id) ?? requested ?? this.selectedId() ?? '';
+    // (an empty request means none: the picker's model)
+    return this.chatModels.get(id) ?? (requested || this.selectedId()) ?? '';
   }
 
   // ---------- sessions ----------
@@ -1427,7 +1930,20 @@ export class AgyBackend implements AgentBackend {
       // project checkpoint (ProjectCheckpoints.kt, when on): the files right before Antigravity gets the message (not a
       // cloud chat's: its files are not here); a queued one never holds anything up
       if (conv?.cloudProjectId == null) await checkpoints.beforeSend({ agent: 'AGY', chatId: req.conversationId, workspaceUri, key: clientMessageId, title: req.text, midTurn: queued });
-      const sendReq = this.userMessageRequest(req.conversationId, text, media, modelId, queued ? 'MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE' : 'MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION', clientMessageId);
+      // a leading Antigravity command (`/compact`, `/goal …`) goes as its scope item and the rest as text: the hub runs a
+      // command only that way (as plain text it is just a prompt)
+      if (text.trimStart().startsWith('/') && !this.slashInfos.size) await Promise.race([this.loadCommands(), new Promise((r) => setTimeout(r, 5000))]);
+      const leading = this.leadingCommands(text);
+      // a compaction that starts now; a queued one shows once the hub starts it (right after an idle chat's last reply
+      // the chat still counts as busy for a moment, so a /compact sent then goes queued and starts at once)
+      if (leading?.infos.some((i) => String(i.name).toLowerCase() === 'compact')) {
+        if (queued) s.compactTag = tag;
+        else {
+          s.compacting = true;
+          s.scheduleEmit();
+        }
+      }
+      const sendReq = this.userMessageRequest(req.conversationId, leading ? leading.rest : text, media, modelId, queued ? 'MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE' : 'MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION', clientMessageId, leading?.infos ?? []);
       try {
         await this.call('SendUserCascadeMessage', sendReq);
       } catch (e) {
@@ -1464,8 +1980,8 @@ export class AgyBackend implements AgentBackend {
       const want = JSON.stringify(setup.sharedMcp);
       if (this.crewMcpChecked !== want) {
         try {
-          if (await this.settings.ensureMcpServer(AGY_CREW_SERVER, { serverUrl: setup.sharedMcp.url, headers: setup.sharedMcp.headers })) {
-            this.notify('info', 'Added the Intelli Crew server to Antigravity’s MCP servers (its crew bots need it)');
+          if (await this.settings.ensureMcpServer(AGY_TEAM_SERVER, { serverUrl: setup.sharedMcp.url, headers: setup.sharedMcp.headers })) {
+            this.notify('info', 'Added the Intelli Teams tools to Antigravity’s MCP servers (team members need them)');
           }
           this.crewMcpChecked = want;
         } catch (e) {
@@ -1475,6 +1991,56 @@ export class AgyBackend implements AgentBackend {
     }
     const keys = this.store.get<Record<string, string>>('agy.crewKeys') ?? {};
     return keys[conversationId] === setup.key ? '' : softPreamble(setup);
+  }
+
+  // ---------- voice calls (src/core/agy/voice) ----------
+
+  /** The hub's http base: voice calls connect to its /voice/ws themselves. */
+  hubBase(): string {
+    return this.bridge.hubUrl;
+  }
+
+  /** The headers a request to the hub carries (its csrf token). */
+  hubHeaders(): Record<string, string> {
+    return this.csrf ? { 'x-codeium-csrf-token': this.csrf } : {};
+  }
+
+  /**
+   * Voice call (the app's prepareVoiceCall): makes sure the chat exists on the hub (a new chat is started there
+   * first, named "Voice chat") and streams, so what the voice agent does in it shows up live. Returns the chat's model.
+   */
+  async prepareVoiceCall(id: string, opts: { modelId: string | null; workspaceUri: string | null }): Promise<string> {
+    if (!(await this.waitOnline(30_000))) throw new Error(this.hubDetail ?? 'Antigravity is not running');
+    const s = this.session(id);
+    const conv = this.convs.get(id) ?? s.localConversation;
+    // agy refuses voice calls for cloud chats (its /voice/ws answers 404 for them)
+    if (conv?.cloudProjectId != null) throw new CallRefused(CLOUD_CHAT_NO_VOICE);
+    const modelId = this.modelOfChat(id, opts.modelId);
+    const workspaceUri = conv?.workspaceUri || (opts.workspaceUri ? toFileUri(opts.workspaceUri) : '');
+    if (!conv) {
+      s.localConversation = {
+        id,
+        title: 'Voice chat',
+        modelId,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        isRunning: false,
+        notFullyIdle: false,
+        hasActivity: false,
+        runStatus: IDLE,
+        stepCount: 0,
+        workspaceUri,
+        nestingDepth: 0,
+        agent: 'AGY',
+        archived: false,
+      };
+      s.isLoading = false;
+      this.changed('conversations');
+    }
+    this.rememberChatModel(id, modelId);
+    await this.ensureOnHub(s, modelId, workspaceUri);
+    s.ensureStream();
+    return modelId;
   }
 
   /** A chat only this window knows (nothing reached the hub): not running any more. */
@@ -1587,10 +2153,11 @@ export class AgyBackend implements AgentBackend {
     return this.store.get<string>('agy.autoExecPolicy') || 'CASCADE_COMMANDS_AUTO_EXECUTION_EAGER';
   }
 
-  private userMessageRequest(cascadeId: string, text: string, media: any[], modelId: string, delivery: string, clientMessageId: string) {
+  private userMessageRequest(cascadeId: string, text: string, media: any[], modelId: string, delivery: string, clientMessageId: string, commands: any[] = []) {
     return {
       cascade_id: cascadeId,
-      items: [{ text }],
+      // the commands first (the hub runs one only as the first items), then the text, when there is any
+      items: [...commands.map((info) => ({ item: { slash_command: { info } } })), ...(text || !commands.length ? [{ text }] : [])],
       media,
       cascade_config: {
         planner_config: {
@@ -1647,6 +2214,132 @@ export class AgyBackend implements AgentBackend {
     }
   }
 
+  /**
+   * A card the user opened whose step the live stream sent without its detail (an edit's diff, a read file's text, a
+   * picture): reads that one step in full, once, and shows it in the card. Cards never opened cost nothing.
+   */
+  async toolDetail(conversationId: string, toolId: string) {
+    const s = this.sessions.get(conversationId);
+    const index = Number(toolId);
+    if (!s || !Number.isInteger(index) || !s.engine.askFullStep(index)) return;
+    let candidates: any[] = [];
+    try {
+      candidates = await this.fullStepCandidates(conversationId, index);
+    } catch (e) {
+      this.log(`[agy] step ${index} in full: ${errText(e)}`);
+    }
+    // not read (offline): opening the card again tries again. Read but not this step: not asked again.
+    if (!candidates.length) {
+      s.engine.forgetFullStepAsk(index);
+      return;
+    }
+    if (s.engine.applyFullStep(index, candidates)) s.scheduleEmit();
+  }
+
+  /**
+   * The step at [index] in full, as candidates (the reply's first step and the one at the index): from the bridge's
+   * /api/agy/step, which reads the hub next to it and sends only these, else from the hub (from that step to the end).
+   */
+  private async fullStepCandidates(cascadeId: string, index: number): Promise<any[]> {
+    try {
+      const res = await this.bridge.fetch(`/api/agy/step?cascade=${encodeURIComponent(cascadeId)}&index=${index}`);
+      if (res.ok) {
+        const steps = decodeAs<any>('GetCascadeTrajectoryStepsResponse', new Uint8Array(await res.arrayBuffer())).steps ?? [];
+        if (steps.length) return steps;
+      }
+    } catch (e) {
+      this.log(`[agy] /api/agy/step ${index}: ${errText(e)}`);
+    }
+    const r = await this.call<any>('GetCascadeTrajectorySteps', { cascade_id: cascadeId, step_offset: index });
+    const steps: any[] = r?.steps ?? [];
+    return [steps[0], index > 0 ? steps[index] : undefined].filter((x) => x != null);
+  }
+
+  // ---------- attention (the pet's badge and glance; the app's AttentionHub, Antigravity part) ----------
+
+  /** Every Antigravity chat that works, waits or finished while followed. */
+  attentionChats(): AttentionChatView[] {
+    return [...this.attn.values()];
+  }
+
+  private forgetAttention(id: string) {
+    clearTimeout(this.attnEnd.get(id));
+    this.attnEnd.delete(id);
+    this.attnSteps.delete(id);
+    if (this.attn.delete(id)) this.attentionChanged?.();
+  }
+
+  /** One chat of the summaries stream. Idle chats nobody waits on cost one map read. */
+  private onAttentionSummary(cid: string, s: any) {
+    const running = s.status === 'CASCADE_RUN_STATUS_RUNNING' || s.not_fully_idle === true;
+    const waitingSteps: any[] = (s.waiting_steps ?? []).filter((w: any) => w?.step);
+    const cur = this.attn.get(cid);
+    if (!running && !waitingSteps.length && !cur) return;
+    const now = Date.now();
+    const found = waitingSteps.map((w) => agyAttentionItem(w.step, Number(w.step_index ?? 0)));
+    // an item keeps the time it started waiting (the stream repeats it with every update)
+    const waiting = found.map((w) => ({ ...w, since: cur?.waiting.find((x) => x.id === w.id)?.since ?? now }));
+    const boundary = s.latest_task_boundary_step?.step?.task_boundary;
+    const stepText = (boundary?.task_status?.trim() || boundary?.task_name || '').trim();
+    if (running || waiting.length) {
+      clearTimeout(this.attnEnd.get(cid));
+      this.attnEnd.delete(cid);
+      this.attnSteps.set(cid, { trajectoryId: s.trajectory_id ?? '', steps: new Map(waitingSteps.map((w) => [String(Number(w.step_index ?? 0)), w.step])) });
+      const working = cur?.state === 'working';
+      const next: AttentionChatView = {
+        agent: 'AGY',
+        id: cid,
+        state: 'working',
+        step: stepText ? { kind: 'plan', text: stepText } : working ? (cur?.step ?? null) : null,
+        waiting,
+        started: working ? cur!.started : now,
+        ended: 0,
+        final: '',
+        error: '',
+      };
+      if (JSON.stringify(next) !== JSON.stringify(cur)) {
+        this.attn.set(cid, next);
+        this.attentionChanged?.();
+      }
+    } else if (cur && (cur.state === 'working' || cur.waiting.length) && !this.attnEnd.has(cid)) {
+      // the running flag can blink off between steps: finished only when it stays off
+      this.attnEnd.set(
+        cid,
+        setTimeout(() => {
+          this.attnEnd.delete(cid);
+          const c = this.attn.get(cid);
+          if (!c) return;
+          this.attnSteps.delete(cid);
+          this.attn.set(cid, { ...c, state: 'done', step: null, waiting: [], ended: Date.now() });
+          this.attentionChanged?.();
+        }, 1500),
+      );
+    }
+  }
+
+  /**
+   * Approves or denies a waiting step from the pet's glance, the chat open or not (the app's AttentionHub.answer for
+   * Antigravity). An open chat answers through its own card, so it updates at once.
+   */
+  async answerWaiting(cid: string, itemId: string, allow: boolean): Promise<void> {
+    const item = this.attn.get(cid)?.waiting.find((w) => w.id === itemId);
+    const raw = this.attnSteps.get(cid);
+    const step = raw?.steps.get(itemId);
+    if (!item || !raw || !step) throw new Error('This request is no longer waiting.');
+    if (item.kind !== 'approval') throw new Error('Open the chat to answer this question.');
+    const s = this.sessions.get(cid);
+    if (s?.engine.activeStep(Number(itemId))) return this.approval(cid, itemId, undefined, !allow);
+    const stepIndex = Number(itemId);
+    const interaction = interactionFor(step, stepIndex, raw.trajectoryId, allow, SCOPES.once, 'User rejected this command.');
+    await this.call('HandleCascadeUserInteraction', { cascade_id: cid, interaction });
+    // shown as answered at once (the stream says the same a moment later)
+    const c = this.attn.get(cid);
+    if (c) {
+      this.attn.set(cid, { ...c, waiting: c.waiting.filter((w) => w.id !== itemId) });
+      this.attentionChanged?.();
+    }
+  }
+
   // ---------- approvals & questions ----------
 
   async approval(conversationId: string, key: string, choiceId: string | undefined, deny: boolean, feedback?: string) {
@@ -1654,8 +2347,6 @@ export class AgyBackend implements AgentBackend {
     const stepIndex = Number(key);
     if (!Number.isFinite(stepIndex)) return;
     const step = s.engine.activeStep(stepIndex);
-    const type = interactionTypeOf(step);
-    const ri = step?.requested_interaction ?? {};
     const trajectoryId = s.engine.trajectoryId;
     const allow = !deny;
     const denyText = feedback?.trim() || 'User rejected this command.';
@@ -1663,29 +2354,7 @@ export class AgyBackend implements AgentBackend {
     s.engine.markStepResponded(stepIndex);
     s.engine.optimisticUpdateStepStatus(stepIndex, allow ? 'RUNNING' : 'CANCELED', allow ? undefined : denyText);
     s.scheduleEmit();
-    const interaction: Record<string, unknown> = { trajectory_id: trajectoryId, step_index: stepIndex };
-    switch (type) {
-      case 'permission':
-        interaction.permission = { allow, scope, user_deny_instruction: allow ? '' : denyText };
-        break;
-      case 'file_permission':
-        interaction.file_permission = { allow, scope, absolute_path_uri: ri.file_permission?.absolute_path_uri ?? '' };
-        break;
-      case 'deploy':
-        interaction.deploy = { cancel: !allow };
-        break;
-      case 'elicitation':
-        interaction.elicitation = { action: allow ? 'accept' : 'decline', content_json: '' };
-        break;
-      case 'run_command': {
-        const cmd = step?.run_command?.proposed_command_line || step?.run_command?.command_line || '';
-        interaction.run_command = { confirm: allow, proposed_command_line: cmd, submitted_command_line: cmd };
-        break;
-      }
-      default:
-        // mcp, read_url_content, browser_action, approval_interaction and the other confirm-only kinds
-        interaction[type] = { confirm: allow };
-    }
+    const interaction = interactionFor(step, stepIndex, trajectoryId, allow, scope, denyText);
     try {
       await this.call('HandleCascadeUserInteraction', { cascade_id: conversationId, interaction });
     } catch (e) {

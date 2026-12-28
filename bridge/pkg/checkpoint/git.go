@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"gemini-server/pkg/config"
-	"gemini-server/pkg/procgroup"
 )
 
 var (
@@ -40,29 +39,26 @@ func gitPath() string {
 func buildBaseEnv() []string {
 	var env []string
 	path := ""
-	// (VS Code fork) PATH is only rewritten where Termux exists; elsewhere (Windows' "Path" too) it is kept as is
-	termuxBin := "/data/data/com.termux/files/usr/bin"
-	_, terr := os.Stat(termuxBin)
-	termux := terr == nil
 	for _, e := range os.Environ() {
 		if strings.HasPrefix(e, "GIT_") {
 			continue
 		}
-		if termux && strings.HasPrefix(e, "PATH=") {
+		if strings.HasPrefix(e, "PATH=") {
 			path = strings.TrimPrefix(e, "PATH=")
 			continue
 		}
 		env = append(env, e)
 	}
-	if termux {
+	termuxBin := "/data/data/com.termux/files/usr/bin"
+	if !strings.Contains(path, termuxBin) {
 		if path == "" {
 			path = termuxBin + ":/usr/local/bin:/usr/bin:/bin"
-		} else if !strings.Contains(path, termuxBin) {
+		} else {
 			path = path + ":" + termuxBin
 		}
-		env = append(env, "PATH="+path)
 	}
 	env = append(env,
+		"PATH="+path,
 		"GIT_TERMINAL_PROMPT=0",
 		"GIT_OPTIONAL_LOCKS=0",
 		"LC_ALL=C",
@@ -108,7 +104,6 @@ func (c gitCall) run(args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
-	procgroup.HideConsole(cmd) // (VS Code fork) no console window per git call on Windows
 	cmd.Dir = c.dir
 	env := append([]string(nil), baseEnvVal...)
 	if c.gitDir != "" {
