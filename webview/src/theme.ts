@@ -97,7 +97,7 @@ function apply() {
   const side = state.side();
   if (root.dataset.theme !== side) root.dataset.theme = side;
   // until the host sends prefs: VS Code's own colors (the default mode) when the webview has them, so the first paint
-  // already matches the editor; elsewhere (dev browser page) the stylesheet's defaults (Midnight Aurora / INTELLI Light)
+  // already matches the editor; elsewhere (dev browser page) the stylesheet's defaults (Midnight Aurora / Porcelain)
   for (const k of applied) root.style.removeProperty(k);
   applied = [];
   if (!uiPrefs() && !state.fromVscode()) return;
@@ -122,6 +122,12 @@ export function initTheme() {
       state.current();
       uiPrefs();
       apply();
+    });
+    // the app text size: the root text unit on <body> (dialogs and menus mount there too); 1 = theme.css' own
+    createEffect(() => {
+      const k = appFontScale();
+      if (k === 1) document.body.style.removeProperty('--sp');
+      else document.body.style.setProperty('--sp', `calc(0.965px * ${k})`);
     });
     // the side on screen now (theme_mcp's "on screen now" in auto mode): told to the host whenever it changes
     createEffect(
@@ -152,6 +158,16 @@ export function initTheme() {
   matchMedia('(prefers-color-scheme: light)').addEventListener('change', update);
 }
 
+/**
+ * Settings → Appearance → App Text Size (0.75–1.30, the app's AppFontScale): the text of every page, list, menu and
+ * dialog. Chat messages keep their own Chat Text Scaling (the feed sets its own --sp). Live in VS Code: the app restarts
+ * its screen only because Android's popup windows read the size once.
+ */
+export const appFontScale = () => {
+  const v = Number(uiPrefs()?.appFontScale);
+  return Number.isFinite(v) && v > 0 ? Math.min(1.3, Math.max(0.75, v)) : 1;
+};
+
 /** Settings → Appearance → Chat Text Scaling (0.75–1.6; scales the chat feed like the app's chatFontScale). */
 export const fontScale = () => {
   const v = Number(uiPrefs()?.chatFontScale);
@@ -169,6 +185,9 @@ export const groupStepsMin = () => {
 
 /** Settings → Appearance → Show Message Stats (on by default): the token / cache / time pill under each reply. */
 export const showMessageStats = () => uiPrefs()?.showMessageStats !== false;
+
+/** Settings → Appearance → Show cost (off by default, ReplyCostSetting.kt): the stats pill also shows what the reply cost. */
+export const showReplyCost = () => uiPrefs()?.showReplyCost === true;
 
 /** Which limit the composer's model pill shows: '5h' (default) or '7d' (Settings in the model picker). */
 export const quotaPillWindow = () => (uiPrefs()?.quotaPillWindow === '7d' ? '7d' : '5h');

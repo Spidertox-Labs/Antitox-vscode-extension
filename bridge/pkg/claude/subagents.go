@@ -1,215 +1,233 @@
 package claude
 
-// Subagents of a session. Claude Code keeps every Agent/Task run of a session in
-// <project>/<session id>/subagents/agent-<agent id>.jsonl, next to agent-<agent id>.meta.json
-// ({agentType, description, toolUseId, parentAgentId?, requestShape, finished?}). Their lines are all
-// `isSidechain: true`, so the session's own history never contains them.
-
 import (
-	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"time"
 )
 
-var agentIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+// Subagents (the Agent / Task tool) write their own transcript next to the chat that started them:
+//
+//	~/.claude/projects/<project>/<sessionId>/subagents/agent-<agentId>.jsonl
+//	~/.claude/projects/<project>/<sessionId>/subagents/agent-<agentId>.meta.json
+//
+// They are listed as read-only chats with the id "agent-<agentId>", nested under their parent in the app's sidebar.
+// A subagent cannot be resumed: it can be read, renamed (a title kept by the bridge, see subagentTitlesPath) and deleted.
 
-// A subagent without `finished` whose transcript changed this recently is still running (the CLI writes a line per
-// model request, so a working agent touches its file often; one whose process died never gets `finished`).
-const subagentRunningWindow = 15 * time.Minute
+const subagentPrefix = "agent-"
 
-// SubagentSummary is one subagent run of a session.
-type SubagentSummary struct {
-	AgentID       string `json:"agent_id"`
-	AgentType     string `json:"agent_type"`
-	Description   string `json:"description"`
-	ToolUseID     string `json:"tool_use_id"`
-	ParentAgentID string `json:"parent_agent_id,omitempty"`
-	Background    bool   `json:"background"`
-	Finished      bool   `json:"finished"`
-	Running       bool   `json:"running"`
-	CreatedAt     int64  `json:"created_at"`
-	UpdatedAt     int64  `json:"updated_at"`
-	SizeBytes     int64  `json:"size_bytes"`
-}
+// subagentIDRe: a subagent chat id as listed ("agent-" + Claude's agent id).
+var subagentIDRe = regexp.MustCompile(`^agent-[A-Za-z0-9_-]{1,64}$`)
+
+// A subagent that has not written anything for this long is not running any more (a CLI that never marks it finished).
+const subagentStaleAfter = 10 * time.Minute
 
 type subagentMeta struct {
 	AgentType     string `json:"agentType"`
 	Description   string `json:"description"`
-	ToolUseID     string `json:"toolUseId"`
 	ParentAgentID string `json:"parentAgentId"`
-	RequestShape  string `json:"requestShape"`
-	Finished      bool   `json:"finished"`
+	SpawnDepth    int    `json:"spawnDepth"`
+	Finished      *bool  `json:"finished"`
+	// the Agent tool call that started it, and "background" for run_in_background (subagents_by_session.go)
+	ToolUseID    string `json:"toolUseId"`
+	RequestShape string `json:"requestShape"`
 }
 
-type cachedMeta struct {
-	mod  time.Time
-	meta subagentMeta
+// IsSubagentID reports whether id names a subagent transcript (read-only).
+func IsSubagentID(id string) bool {
+	return strings.HasPrefix(id, subagentPrefix)
 }
 
-var (
-	metaCacheMu sync.Mutex
-	metaCache   = map[string]cachedMeta{}
-)
-
-func readSubagentMeta(path string) (subagentMeta, bool) {
-	fi, err := os.Stat(path)
-	if err != nil {
-		return subagentMeta{}, false
+// findSubagentTranscript returns the path of a subagent's transcript, or "".
+func (m *Manager) findSubagentTranscript(id string) string {
+	if !subagentIDRe.MatchString(id) {
+		return ""
 	}
-	metaCacheMu.Lock()
-	c, ok := metaCache[path]
-	metaCacheMu.Unlock()
-	if ok && c.mod.Equal(fi.ModTime()) {
-		return c.meta, true
+	matches, _ := filepath.Glob(filepath.Join(m.ProjectsDir(), "*", "*", "subagents", id+".jsonl"))
+	if len(matches) == 0 {
+		return ""
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return subagentMeta{}, false
-	}
-	var m subagentMeta
-	if json.Unmarshal(data, &m) != nil {
-		return subagentMeta{}, false
-	}
-	metaCacheMu.Lock()
-	metaCache[path] = cachedMeta{mod: fi.ModTime(), meta: m}
-	metaCacheMu.Unlock()
-	return m, true
+	return matches[0]
 }
 
-// subagentDir is <project>/<session id>/subagents for a transcript path.
-func subagentDir(transcript string) string {
-	return filepath.Join(strings.TrimSuffix(transcript, ".jsonl"), "subagents")
-}
-
-// listSubagents reads a session's subagents (oldest first). nil when there are none.
-func listSubagents(transcript string) []SubagentSummary {
-	dir := subagentDir(transcript)
-	if _, err := os.Stat(dir); err != nil {
-		return nil
-	}
-	files, _ := filepath.Glob(filepath.Join(dir, "agent-*.jsonl"))
-	var out []SubagentSummary
-	now := time.Now()
+// listSubagents returns the subagents of the chats in [parents] (session id → listed).
+func (m *Manager) listSubagents(parents map[string]bool, live map[string]SessionState) []SessionSummary {
+	files, _ := filepath.Glob(filepath.Join(m.ProjectsDir(), "*", "*", "subagents", subagentPrefix+"*.jsonl"))
+	titles := m.subagentTitles()
+	out := make([]SessionSummary, 0, len(files))
+	// a session folder in two projects: each subagent once, from the file findSubagentTranscript opens (the first)
+	listed := make(map[string]bool, len(files))
 	for _, f := range files {
-		id := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(f), "agent-"), ".jsonl")
-		if !agentIDRe.MatchString(id) {
+		// <project>/<sessionId>/subagents/agent-x.jsonl: the session folder names the chat that started it
+		sessionID := filepath.Base(filepath.Dir(filepath.Dir(f)))
+		if !parents[sessionID] {
+			continue
+		}
+		id := strings.TrimSuffix(filepath.Base(f), ".jsonl")
+		if listed[id] {
 			continue
 		}
 		fi, err := os.Stat(f)
 		if err != nil || fi.Size() == 0 {
 			continue
 		}
-		s := SubagentSummary{AgentID: id, UpdatedAt: fi.ModTime().UnixMilli(), SizeBytes: fi.Size()}
-		if m, ok := readSubagentMeta(strings.TrimSuffix(f, ".jsonl") + ".meta.json"); ok {
-			s.AgentType = m.AgentType
-			s.Description = m.Description
-			s.ToolUseID = m.ToolUseID
-			s.ParentAgentID = m.ParentAgentID
-			s.Background = m.RequestShape == "background"
-			s.Finished = m.Finished
+		var meta subagentMeta
+		if b, err := os.ReadFile(strings.TrimSuffix(f, ".jsonl") + ".meta.json"); err == nil {
+			_ = json.Unmarshal(b, &meta)
 		}
-		s.Running = !s.Finished && now.Sub(fi.ModTime()) < subagentRunningWindow
-		s.CreatedAt = firstTimestamp(f)
-		if s.CreatedAt == 0 {
-			s.CreatedAt = s.UpdatedAt
+		sum, _ := summarizeFile(f, fi.Size(), true)
+		sum.ID = id
+		sum.Subagent = true
+		sum.AgentType = meta.AgentType
+		sum.ParentID = sessionID
+		if meta.ParentAgentID != "" {
+			sum.ParentID = subagentPrefix + meta.ParentAgentID
 		}
-		out = append(out, s)
+		if d := oneLine(meta.Description, 80); d != "" {
+			sum.Title = d
+		}
+		if sum.Title == "" {
+			sum.Title = meta.AgentType
+		}
+		if t := titles[sum.ID]; t != "" {
+			sum.Title = t
+		}
+		sum.UpdatedAt = fi.ModTime().UnixMilli()
+		if sum.CreatedAt == 0 {
+			sum.CreatedAt = sum.UpdatedAt
+		}
+		sum.SizeBytes = fi.Size()
+		if subagentRunning(meta, fi, live[sessionID]) {
+			sum.Live = true
+			sum.Busy = true
+		}
+		listed[id] = true
+		out = append(out, sum)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt < out[j].CreatedAt })
 	return out
 }
 
-var (
-	createdCacheMu sync.Mutex
-	createdCache   = map[string]int64{}
-)
-
-// firstTimestamp is the time of a transcript's first line (cached: it never changes).
-func firstTimestamp(path string) int64 {
-	createdCacheMu.Lock()
-	t, ok := createdCache[path]
-	createdCacheMu.Unlock()
-	if ok {
-		return t
+// subagentRunning: not marked finished, its chat's CLI is still alive, and it wrote something lately.
+func subagentRunning(meta subagentMeta, fi os.FileInfo, parent SessionState) bool {
+	if meta.Finished != nil && *meta.Finished {
+		return false
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return 0
-	}
-	defer f.Close()
-	head := make([]byte, 16<<10)
-	n, _ := f.Read(head)
-	forEachLine(head[:n], func(l transcriptLine) {
-		if t == 0 && l.Timestamp != "" {
-			if ts, err := time.Parse(time.RFC3339Nano, l.Timestamp); err == nil {
-				t = ts.UnixMilli()
-			}
-		}
-	})
-	if t != 0 {
-		createdCacheMu.Lock()
-		createdCache[path] = t
-		createdCacheMu.Unlock()
-	}
-	return t
+	return parent.Live && time.Since(fi.ModTime()) < subagentStaleAfter
 }
 
-// Subagents lists a session's subagent runs.
-func (m *Manager) Subagents(id string) []SubagentSummary {
-	t := m.FindTranscript(id)
-	if t == "" {
+// deleteSubagent removes a subagent's transcript, meta file and saved pictures, with the subagents it started itself.
+// The chat that ran it keeps working: its own transcript holds the subagent's result (resuming it needs no subagent
+// file).
+func (m *Manager) deleteSubagent(id string) error {
+	path := m.findSubagentTranscript(id)
+	if path == "" {
 		return nil
 	}
-	return listSubagents(t)
+	dir := filepath.Dir(path)
+	sessionID := filepath.Base(filepath.Dir(dir))
+	readMeta := func(agentID string) subagentMeta {
+		var meta subagentMeta
+		if b, err := os.ReadFile(filepath.Join(dir, agentID+".meta.json")); err == nil {
+			_ = json.Unmarshal(b, &meta)
+		}
+		return meta
+	}
+	if fi, err := os.Stat(path); err == nil && subagentRunning(readMeta(id), fi, m.Snapshot()[sessionID]) {
+		return errors.New("the subagent is still running")
+	}
+	// the subagents it started: their meta names it as parent (same folder)
+	children := map[string][]string{}
+	files, _ := filepath.Glob(filepath.Join(dir, subagentPrefix+"*.jsonl"))
+	for _, f := range files {
+		other := strings.TrimSuffix(filepath.Base(f), ".jsonl")
+		if p := readMeta(other).ParentAgentID; p != "" {
+			children[subagentPrefix+p] = append(children[subagentPrefix+p], other)
+		}
+	}
+	doomed := []string{id}
+	for i := 0; i < len(doomed); i++ {
+		doomed = append(doomed, children[doomed[i]]...)
+	}
+	var firstErr error
+	for _, d := range doomed {
+		_ = os.Remove(filepath.Join(dir, d+".meta.json"))
+		if err := os.Remove(filepath.Join(dir, d+".jsonl")); err != nil && !os.IsNotExist(err) && firstErr == nil {
+			firstErr = err
+		}
+		m.removeSubagentAttachments(sessionID, d)
+	}
+	_ = m.forgetSubagentTitles(doomed)
+	return firstErr
 }
 
-// SubagentHistory returns a subagent's transcript entries (user / assistant / system) in file order, starting at
-// byte offset from (0 = the whole transcript; a subagent's transcript only grows), and the offset to continue from
-// (the end of the last complete line).
-func (m *Manager) SubagentHistory(id, agentID string, from int64) ([]json.RawMessage, int64, error) {
-	if !agentIDRe.MatchString(agentID) {
-		return nil, 0, os.ErrNotExist
+// subagentIDsOf lists the subagents of a chat (its transcript's side folder).
+func subagentIDsOf(transcript string) []string {
+	files, _ := filepath.Glob(filepath.Join(strings.TrimSuffix(transcript, ".jsonl"), "subagents", subagentPrefix+"*.jsonl"))
+	ids := make([]string, 0, len(files))
+	for _, f := range files {
+		ids = append(ids, strings.TrimSuffix(filepath.Base(f), ".jsonl"))
 	}
-	t := m.FindTranscript(id)
-	if t == "" {
-		return nil, 0, os.ErrNotExist
+	return ids
+}
+
+// Subagent titles set in the app. Claude's subagent files are left as they are (the CLI reads them to continue an
+// agent), so the bridge keeps them: ~/.claude/agy_subagent_titles.json, subagent chat id -> title.
+
+var subagentTitlesMu sync.Mutex
+
+type subagentTitlesFile struct {
+	Titles map[string]string `json:"titles"`
+}
+
+func (m *Manager) subagentTitlesPath() string {
+	return filepath.Join(m.HomeDir, ".claude", "agy_subagent_titles.json")
+}
+
+func (m *Manager) loadSubagentTitlesLocked() subagentTitlesFile {
+	var f subagentTitlesFile
+	if raw, err := os.ReadFile(m.subagentTitlesPath()); err == nil {
+		_ = json.Unmarshal(raw, &f)
 	}
-	f, err := os.Open(filepath.Join(subagentDir(t), "agent-"+agentID+".jsonl"))
-	if err != nil {
-		return nil, 0, err
+	if f.Titles == nil {
+		f.Titles = map[string]string{}
 	}
-	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return nil, 0, err
+	return f
+}
+
+func (m *Manager) subagentTitles() map[string]string {
+	subagentTitlesMu.Lock()
+	defer subagentTitlesMu.Unlock()
+	return m.loadSubagentTitlesLocked().Titles
+}
+
+// renameSubagent sets the title the app lists a subagent under.
+func (m *Manager) renameSubagent(id, title string) error {
+	if m.findSubagentTranscript(id) == "" {
+		return os.ErrNotExist
 	}
-	if from < 0 || from > fi.Size() {
-		from = 0
+	subagentTitlesMu.Lock()
+	defer subagentTitlesMu.Unlock()
+	f := m.loadSubagentTitlesLocked()
+	f.Titles[id] = title
+	return writeJSONFile(m.subagentTitlesPath(), f)
+}
+
+// forgetSubagentTitles drops the titles of deleted subagents.
+func (m *Manager) forgetSubagentTitles(ids []string) error {
+	subagentTitlesMu.Lock()
+	defer subagentTitlesMu.Unlock()
+	f := m.loadSubagentTitlesLocked()
+	n := len(f.Titles)
+	for _, id := range ids {
+		delete(f.Titles, id)
 	}
-	data := make([]byte, fi.Size()-from)
-	n, _ := f.ReadAt(data, from)
-	data = data[:n]
-	// a line still being written is read next time
-	end := bytes.LastIndexByte(data, '\n') + 1
-	data = data[:end]
-	out := []json.RawMessage{}
-	for _, b := range bytes.Split(data, []byte{'\n'}) {
-		if len(b) == 0 || b[0] != '{' {
-			continue
-		}
-		var l transcriptLine
-		if json.Unmarshal(b, &l) != nil || l.UUID == "" {
-			continue
-		}
-		if l.Type == "user" || l.Type == "assistant" || l.Type == "system" {
-			out = append(out, append(json.RawMessage{}, b...))
-		}
+	if len(f.Titles) == n {
+		return nil
 	}
-	return out, from + int64(end), nil
+	return writeJSONFile(m.subagentTitlesPath(), f)
 }

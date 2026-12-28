@@ -22,7 +22,7 @@ const ENTRIES: GuideEntry[] = [
     topic: 'overview',
     keywords: ['what is', 'intelli', 'extension', 'features', 'can you', 'overview'],
     text: `
-Intelli for VS Code puts four coding agents in one chat UI: Antigravity (agy, Google), Claude Code (Anthropic), Codex (OpenAI)
+AntiTox Code for VS Code puts four coding agents in one chat UI: Antigravity (agy, Google), Claude Code (Anthropic), Codex (OpenAI)
 and OpenCode (any provider). Every chat runs on one agent; the bridge runs the agents for every VS Code window, so chats keep
 working with no view open. It has a sidebar (the whole app) and chats in editor tabs, selection and file chips, @ mentions,
 built-in MCP servers (notes, theme, Jarvis…), notes and to-dos, custom slash commands and global context. Settings: the gear in

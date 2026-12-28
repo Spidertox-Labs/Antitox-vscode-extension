@@ -39,6 +39,8 @@ import i_add from '@material-design-icons/svg/outlined/add.svg?raw';
 import i_auto_awesome from '@material-design-icons/svg/outlined/auto_awesome.svg?raw';
 import i_chat_bubble from '@material-design-icons/svg/outlined/chat_bubble_outline.svg?raw';
 import i_more_vert from '@material-design-icons/svg/filled/more_vert.svg?raw';
+import i_view_quilt from '@material-design-icons/svg/outlined/view_quilt.svg?raw';
+import i_picture_in_picture from '@material-design-icons/svg/outlined/picture_in_picture_alt.svg?raw';
 import i_more_vert_o from '@material-design-icons/svg/outlined/more_vert.svg?raw';
 import i_call_split from '@material-design-icons/svg/filled/call_split.svg?raw';
 import i_archive from '@material-design-icons/svg/outlined/archive.svg?raw';
@@ -54,6 +56,10 @@ import i_expand_more from '@material-design-icons/svg/filled/expand_more.svg?raw
 import i_expand_more_o from '@material-design-icons/svg/outlined/expand_more.svg?raw';
 import i_expand_less from '@material-design-icons/svg/filled/expand_less.svg?raw';
 import i_open_in_full from '@material-design-icons/svg/outlined/open_in_full.svg?raw';
+import i_close_fullscreen from '@material-design-icons/svg/outlined/close_fullscreen.svg?raw';
+import i_landscape from '@material-design-icons/svg/filled/landscape.svg?raw';
+import i_brush from '@material-design-icons/svg/filled/brush.svg?raw';
+import i_format_list_numbered from '@material-design-icons/svg/filled/format_list_numbered.svg?raw';
 import i_error_o from '@material-design-icons/svg/outlined/error_outline.svg?raw';
 import i_info_o from '@material-design-icons/svg/outlined/info.svg?raw';
 import i_lightbulb_o from '@material-design-icons/svg/outlined/lightbulb.svg?raw';
@@ -107,6 +113,7 @@ import i_replay from '@material-design-icons/svg/outlined/replay.svg?raw';
 import i_move_down from '@material-design-icons/svg/outlined/move_down.svg?raw';
 import i_shield from '@material-design-icons/svg/outlined/shield.svg?raw';
 import i_checklist from '@material-design-icons/svg/outlined/checklist.svg?raw';
+import i_pets from '@material-design-icons/svg/outlined/pets.svg?raw';
 import i_palette from '@material-design-icons/svg/outlined/palette.svg?raw';
 import i_dns from '@material-design-icons/svg/outlined/dns.svg?raw';
 import i_hub from '@material-design-icons/svg/outlined/hub.svg?raw';
@@ -152,15 +159,27 @@ import i_policy from '@material-design-icons/svg/outlined/policy.svg?raw';
 import i_lock from '@material-design-icons/svg/outlined/lock.svg?raw';
 import i_model from '@material-design-icons/svg/outlined/model_training.svg?raw';
 import i_forum from '@material-design-icons/svg/outlined/forum.svg?raw';
+import i_groups from '@material-design-icons/svg/outlined/groups.svg?raw';
 import i_chat from '@material-design-icons/svg/outlined/chat.svg?raw';
 import i_cloud_sync from '@material-design-icons/svg/outlined/cloud_sync.svg?raw';
 import i_folder_special from '@material-design-icons/svg/outlined/folder_special.svg?raw';
 import i_lan from '@material-design-icons/svg/outlined/lan.svg?raw';
+// Antigravity voice calls (webview/src/voice)
+import i_headset_mic from '@material-design-icons/svg/round/headset_mic.svg?raw';
+import i_call_end from '@material-design-icons/svg/round/call_end.svg?raw';
+import i_mic from '@material-design-icons/svg/round/mic.svg?raw';
+import i_mic_off from '@material-design-icons/svg/round/mic_off.svg?raw';
+import i_closed_caption from '@material-design-icons/svg/round/closed_caption.svg?raw';
+import i_closed_caption_disabled from '@material-design-icons/svg/round/closed_caption_disabled.svg?raw';
+import i_volume_up from '@material-design-icons/svg/round/volume_up.svg?raw';
+import i_chevron_left from '@material-design-icons/svg/filled/keyboard_arrow_left.svg?raw';
+import i_arrow_forward from '@material-design-icons/svg/round/arrow_forward.svg?raw';
 
 const raw = {
   lan: i_lan,
   folder_special: i_folder_special,
   palette: i_palette,
+  pets: i_pets,
   tune: i_tune,
   dns: i_dns,
   hub: i_hub,
@@ -206,6 +225,7 @@ const raw = {
   lock: i_lock,
   model: i_model,
   forum: i_forum,
+  groups: i_groups,
   chat: i_chat,
   cloud_sync: i_cloud_sync,
   shield: i_shield,
@@ -248,6 +268,8 @@ const raw = {
   auto_awesome: i_auto_awesome,
   chat_bubble: i_chat_bubble,
   more_vert: i_more_vert,
+  view_quilt: i_view_quilt,
+  picture_in_picture: i_picture_in_picture,
   more_vert_o: i_more_vert_o,
   call_split: i_call_split,
   archive: i_archive,
@@ -263,6 +285,10 @@ const raw = {
   expand_more_o: i_expand_more_o,
   expand_less: i_expand_less,
   open_in_full: i_open_in_full,
+  close_fullscreen: i_close_fullscreen,
+  landscape: i_landscape,
+  brush: i_brush,
+  format_list_numbered: i_format_list_numbered,
   error_o: i_error_o,
   info_o: i_info_o,
   lightbulb_o: i_lightbulb_o,
@@ -313,6 +339,15 @@ const raw = {
   account_tree: i_account_tree,
   replay: i_replay,
   move_down: i_move_down,
+  headset_mic: i_headset_mic,
+  call_end: i_call_end,
+  mic: i_mic,
+  mic_off: i_mic_off,
+  closed_caption: i_closed_caption,
+  closed_caption_disabled: i_closed_caption_disabled,
+  volume_up: i_volume_up,
+  chevron_left: i_chevron_left,
+  arrow_forward: i_arrow_forward,
 };
 
 export type IconName = keyof typeof raw;

@@ -1,4 +1,4 @@
-# Intelli for VS Code — feature plan (items 1–26 of problem.md)
+# AntiTox Code for VS Code — feature plan (items 1–26 of problem.md)
 
 Goal: everything the Android app does that makes sense on a PC, with the app's exact UI. Excluded: terminal MCP,
 REA (later), Antigravity cloud agents, voice output, Android-only tools (ADB, X11, automation, keep-awake).
@@ -86,7 +86,7 @@ Windows: not yet (host and socket answer "not supported").
 ## Phase 5 — custom plugins (item 24)
 
 App-compatible plugins (manifest v2/v3, `skills/*.md`, optional `mcp_tools` + worker): install from ZIP or GitHub
-repositories (`intelli-plugins.json`, default spidertox/Intelli-plugins),
+repositories (`intelli-plugins.json`, defaults spidertox/Antitox-Code-plugins + spidertox/Antitox-Code-plugins),
 enable/disable, update check, export, remove — through the bridge's `/api/custom-plugins/*`; `/plu:<id>[:<skill>]`
 expansion in the composer; skills served as MCP (`get_skills`, `get_skill`, `get_skill_file`) at
 `/mcp?extension=<id>`; plugin tools run in the app's Node plugin runtime (`assets/browser-runtime/*.mjs`) with its

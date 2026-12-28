@@ -18,7 +18,7 @@ import { prepareTikz, stemKindOf, stemPage, tikzCompilePage, tikzSvgPage, type P
 
 export const BUNDLE_TAG = 'render-v1';
 const ZIP_NAME = 'intelli-render-bundle-v1.zip';
-export const BUNDLE_URL = `https://github.com/spidertox/Intelli/releases/download/${BUNDLE_TAG}/${ZIP_NAME}`;
+export const BUNDLE_URL = `https://github.com/spidertox/Antitox-Code/releases/download/${BUNDLE_TAG}/${ZIP_NAME}`;
 /** SHA-256 of ZIP_NAME as built by the app's scripts/render_bundle/build_render_bundle.sh: anything else is refused. */
 const BUNDLE_SHA256 = 'c5e97bbeba24d2970c8c4a7ad502ac8c4292b9ef3db5eac64287913ce954f34a';
 /** Its size in bytes (progress when the server sends no length, and shown before downloading). */

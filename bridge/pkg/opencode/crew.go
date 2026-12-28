@@ -1,6 +1,6 @@
 package opencode
 
-// Crew bots (the extension's src/core/crew) on OpenCode. OpenCode v2 has no per-message system prompt or tool list,
+// Crew bots / Teams members (the VS Code extension's src/core/crew, the app's data/teams) on OpenCode. OpenCode v2 has no per-message system prompt or tool list,
 // but its config agents have both: each bot runs as a hidden agent ("crew-<id>") of Intelli's own config, whose
 // system prompt is the bot's persona and whose permission rules are its tool limits (a denied tool is not offered
 // at all). The crew MCP server is added next to the user's servers; Deny keeps its tools out of every other chat.
@@ -139,6 +139,8 @@ func mergeCrew(cfg map[string]interface{}, servers map[string]json.RawMessage, d
 		for _, p := range doc.Deny {
 			rules = append(rules, map[string]string{"action": p, "resource": "*", "effect": "deny"})
 		}
+		// "permissions" (per-tool rules, last match wins; a crew agent's own rules allow its tools) is not the same as
+		// "policies" (skill.use / mcp.use, written by writeConfig for what the user turned off): both are kept
 		cfg["permissions"] = rules
 	}
 }

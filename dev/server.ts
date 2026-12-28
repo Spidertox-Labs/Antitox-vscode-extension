@@ -11,11 +11,9 @@ import { McpHost } from '../src/core/mcp/server';
 import { NotesStore, notesMcp } from '../src/core/mcp/notes';
 import { themeMcp } from '../src/core/mcp/theme';
 import { setPresetEnv } from '../src/core/mcp/presets';
+import { Pets } from '../src/core/pets';
 import { JarvisEngine } from '../src/core/jarvis/engine';
 import { jarvisMcp } from '../src/core/jarvis/mcp';
-import { RoomEngine } from '../src/core/crew/rooms/engine';
-import { groupsMcp } from '../src/core/crew/rooms/mcp';
-import { CrewEngine } from '../src/core/crew/engine';
 import { AgentMemory } from '../src/core/memory/memory';
 import { BrowserBridge } from '../src/core/browser/bridge';
 import { browserMcp } from '../src/core/browser/mcp';
@@ -29,6 +27,13 @@ import { OpenCodeBackend } from '../src/core/opencode/OpenCodeBackend';
 import type { KeyValueStore } from '../src/core/types';
 import { PreviewServer } from '../src/core/preview/server';
 import { checkpoints } from '../src/core/checkpoints';
+import { TeamCore } from '../src/core/teams/TeamCore';
+import { MemoryClient } from '../src/core/memory/client';
+import { createGrowth } from '../src/core/teams/growth/growth';
+import { TeamDms } from '../src/core/teams/dms';
+import { teamMcp } from '../src/core/teams/mcp';
+import { attachChats, forwardToLeader, type TeamChats } from '../src/core/teams/chats';
+import { runIdeOp } from '../src/web/ide';
 
 const ROOT = path.resolve(__dirname, '..');
 const workspace = path.resolve(process.argv[2] ?? process.cwd());
@@ -133,6 +138,15 @@ const platform: Platform = {
     };
   },
   saveCopy: async (p) => log(`[dev] saveCopy ${p}`),
+  // dev: no save dialog; files go to a fixed folder
+  saveBytes: async (name, data) => {
+    const dir = path.join(os.tmpdir(), 'intelli-dev-saves');
+    fs.mkdirSync(dir, { recursive: true });
+    const out = path.join(dir, path.basename(name));
+    fs.writeFileSync(out, data);
+    log(`[dev] saved ${out} (${data.length} bytes)`);
+    return out;
+  },
   saveText: async (name, content) => {
     const out = path.join(stateDir, name);
     fs.writeFileSync(out, content);
@@ -151,7 +165,7 @@ const platform: Platform = {
 };
 
 // projectDir: the folder open in this window (Claude's "This project" MCP servers and memory)
-const opts = { openUrl: platform.openUrl, openFile: platform.openFile, projectDir: () => platform.workspaceFolders()[0]?.path ?? null };
+const opts = { openUrl: platform.openUrl, openFile: platform.openFile, copy: platform.copy, projectDir: () => platform.workspaceFolders()[0]?.path ?? null };
 const host = new AppHost(
   {
     AGY: new AgyBackend(bridge, kv, log, opts),
@@ -163,6 +177,7 @@ const host = new AppHost(
   log,
   kv,
 );
+host.attachAttention(bridge);
 // Interactive Apps, local videos and YouTube embeds (the browser tab has no CSP: any port works)
 const preview = new PreviewServer(log);
 void preview.start().then(() => (host.preview = preview));
@@ -176,36 +191,33 @@ const mcp = new McpHost({ port: Number(process.env.INTELLI_MCP_PORT ?? 1246), de
 const notes = new NotesStore();
 host.attachNotes(notes);
 mcp.register(notesMcp(notes));
-mcp.register(themeMcp({ get: () => host.getUiPrefs(), set: (p) => host.patchUiPrefs(p) }));
+mcp.register(themeMcp({ get: () => host.getUiPrefs(), set: (p) => host.patchUiPrefs(p), pictureDir: path.join(os.homedir(), '.intelli-vscode-dev', 'theme_wallpapers') }));
+// picture pets: ~/.intelli/pets unless INTELLI_PETS_DIR points elsewhere
+const pets = new Pets();
+host.attachPets(pets);
+mcp.register(pets.mcp());
+// Teams: ~/.intelli/teams unless INTELLI_TEAMS_DIR points elsewhere
+const teams = new TeamCore({
+  log,
+  health: (m, work) => host.memberHealth(m, work),
+  // Settings → Teams → Growth → Import from Agent Memory: the user's global memories
+  agentMemories: async () =>
+    (await new MemoryClient(bridge).list()).memories.filter((x) => x.scope !== 'project').map((x) => ({ name: x.file.replace(/\.md$/, ''), description: x.description, text: x.text })),
+});
+teams.start();
+// growth: feedback for members' next turns, lessons, the journal with Undo (every window)
+teams.growth = createGrowth(teams);
+// members' DMs: normal chats sent with the member's setup and hidden note (src/core/teams/dms.ts)
+const teamDms = new TeamDms(teams, { backend: (a) => host.agentBackend(a), mcpUrl: (p) => mcp.url(p), mcpHeaders: () => mcp.headers(), log });
+host.attachTeams(teams, teamDms, (a) => forwardToLeader((p) => mcp.url(p), mcp.headers(), a));
+// groups, team chats, side chats and the mailbox run only in the window that serves the MCP port (below)
+let teamChats: TeamChats | null = null;
+// team_mcp: members' own tools (team_info, team_note), each call acting as the member session that makes it
+mcp.register(teamMcp(teams));
 // Jarvis (the command center): the engine runs its loops only in the process that serves the MCP port
 const jarvis = new JarvisEngine({ host: host.jarvisApi(), store: kv, log, bridge, mcp });
 host.attachJarvis(jarvis);
 mcp.register(jarvisMcp(jarvis));
-// Crew: bots, DMs, rooms (= Group chats, copied once); INTELLI_CREW_ROOT / INTELLI_GROUPS_DIR point a test elsewhere
-const crew = new CrewEngine({ mcpUrl: (p) => mcp.url(p), mcpHeaders: () => mcp.headers(), root: process.env.INTELLI_CREW_ROOT, groupsDir: process.env.INTELLI_GROUPS_DIR });
-host.attachCrew(crew);
-mcp.register(crew.crew.mcp());
-mcp.register(crew.adminMcp());
-const groups = new RoomEngine(crew.rooms);
-host.attachGroups(groups);
-mcp.register(groupsMcp(groups));
-crew.removeFromRooms = (id) => groups.removeBotEverywhere(id);
-crew.onRoomsChanged = () => groups.refresh();
-crew.roomReport = (roomId, botId, text) => groups.reportTurn(roomId, botId, text);
-crew.roomNote = (roomId, text) => groups.note(roomId, text);
-crew.onPause = (ids) => groups.pauseBots(ids);
-crew.roomPost = (roomId, botId, text, label) => groups.postAs(roomId, botId, text, label);
-crew.roomsHook = {
-  create: (i) => groups.create(i),
-  addMember: (r, b) => void groups.addMember(r, b),
-  update: (r, d) => groups.update(r, d),
-  remove: (r) => groups.remove(r),
-  post: (r, t) => groups.post(r, t),
-  busy: (r) => groups.summaries().find((x) => x.id === r)?.active ?? false,
-  transcript: (r, n) => groups.readTranscript(r, n),
-  pause: (r) => groups.pause(r),
-  lines: (r) => groups.find(r)?.messages.map((x) => ({ from: x.from, name: x.name, text: x.text })) ?? [],
-};
 // Agent memory: memories and chat history the bridge keeps for every agent
 host.attachMemory(new AgentMemory({ bridge, store: kv, log }));
 const plugins = setupPlugins(host, { bridge, store: kv, log, mcp, platform });
@@ -231,6 +243,8 @@ setPresetEnv({ port: mcp.port, deviceId, served: (p) => mcp.serves(p) });
 void mcp.start().then((bound) => {
   jarvis.setLeader(bound);
   plugins.setLeader(bound);
+  teams.setLeader(bound);
+  if (bound) teamChats = attachChats(teams, teamDms, { backend: (a) => host.agentBackend(a), mcpUrl: (p) => mcp.url(p), mcpHeaders: () => mcp.headers(), log });
   if (bound) void browserBridge.start();
 });
 
@@ -238,7 +252,20 @@ const port = Number(process.env.INTELLI_DEV_PORT ?? 5199);
 const wss = new WebSocketServer({ host: '127.0.0.1', port });
 wss.on('connection', (ws) => {
   const id = host.attachView({ kind: 'browser', post: (m) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(m)) });
-  ws.on('message', (data) => void host.handle(id, JSON.parse(String(data))));
+  ws.on('message', (data) => {
+    const msg = JSON.parse(String(data));
+    // the browser version's own messages (src/web): the side panel's files and git; the rest (dialogs…) is
+    // intelli-web's, this dev host keeps its stand-ins
+    if (typeof msg?.type === 'string' && msg.type.startsWith('web.')) {
+      if (msg.type === 'web.ide')
+        runIdeOp(bridge, msg.op).then(
+          (r) => ws.send(JSON.stringify({ type: 'web.ide.res', id: msg.id, ok: true, data: r })),
+          (e) => ws.send(JSON.stringify({ type: 'web.ide.res', id: msg.id, ok: false, error: e instanceof Error ? e.message : String(e) })),
+        );
+      return;
+    }
+    void host.handle(id, msg);
+  });
   ws.on('close', () => host.detachView(id));
 });
 log(`[dev] host on ws://127.0.0.1:${port}, workspace ${workspace}`);

@@ -88,12 +88,15 @@ export function modelRef(m: Json): string | null {
   return provider ? `${provider}/${id}` : id;
 }
 
-/** {id, providerID} for a "provider/model" id (null when it is not one). */
-export function modelRefJson(modelId: string | null | undefined): { id: string; providerID: string } | null {
+/**
+ * {id, providerID, variant} for a "provider/model" id (null when it is not one). [variant]: the model's thinking
+ * level (one of its OpenCode variants: "high", "none"…); none = the model's default.
+ */
+export function modelRefJson(modelId: string | null | undefined, variant?: string | null): { id: string; providerID: string; variant?: string } | null {
   if (!modelId) return null;
   const i = modelId.indexOf('/');
   if (i <= 0 || i === modelId.length - 1) return null;
-  return { id: modelId.slice(i + 1), providerID: modelId.slice(0, i) };
+  return { id: modelId.slice(i + 1), providerID: modelId.slice(0, i), ...(variant ? { variant } : {}) };
 }
 
 export const providerOf = (modelId: string) => (modelId.includes('/') ? modelId.slice(0, modelId.indexOf('/')) : modelId);
@@ -131,8 +134,8 @@ export function modeIcon(mode: string): string {
 export function rules(mode: string, agent: string): { action: string; resource: string; effect: string }[] | null {
   const rule = (action: string, effect: string, resource = '*') => ({ action, resource, effect });
   const plan = agent === 'plan';
-  // the Crew bots' tools are theirs only (Intelli's OpenCode config denies them everywhere; "*" would allow them again)
-  if (mode === MODE_AUTO) return [rule('*', 'allow'), ...(plan ? [rule('edit', 'deny')] : []), rule('intelli_crew_*', 'deny')];
+  // team members' tools are theirs only (Intelli's OpenCode config denies them everywhere; "*" would allow them again)
+  if (mode === MODE_AUTO) return [rule('*', 'allow'), ...(plan ? [rule('edit', 'deny')] : []), rule('intelli_team_*', 'deny')];
   if (mode === MODE_ASK)
     return [
       rule('shell', 'ask'),

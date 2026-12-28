@@ -261,52 +261,93 @@
   background: color-mix(in srgb, var(--on-surface) 6%, transparent);
 }
 
-/* AgentPicker: pill segmented control */
+/* AgentPicker (AgentPicker.kt): round badges, pinned at the bottom of an empty chat */
 .agent-picker-box {
   width: 100%;
   display: flex;
   justify-content: center;
-  margin-bottom: 20px;
+  padding-top: 16px;
 }
 .agent-picker {
   display: flex;
   min-width: 0;
-  align-items: center;
-  gap: 3px;
-  padding: 3px;
-  border-radius: 20px;
-  border: 1px solid color-mix(in srgb, var(--outline) 30%, transparent);
+  max-width: 100%;
+  gap: 6px;
   overflow-x: auto;
   scrollbar-width: none;
-  max-width: 100%;
+  padding: 2px;
 }
 .agent-picker::-webkit-scrollbar {
   display: none;
 }
-.agent-picker-chip {
+.agent-badge {
+  flex: none;
+  width: 58px;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  flex-shrink: 0;
-  padding: 7px 14px;
-  border-radius: 17px;
-  color: var(--on-surface-variant);
-  white-space: nowrap;
-  transition: background-color 120ms;
+  gap: 2px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  cursor: pointer;
 }
-.agent-picker-chip:hover {
+.agent-badge:hover {
   background: color-mix(in srgb, var(--on-surface) 5%, transparent);
 }
-.agent-picker-chip.on {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
-  font-weight: 600;
-}
-.agent-picker-dot {
-  width: 7px;
-  height: 7px;
+.agent-badge-ring {
+  position: relative;
+  width: 52px;
+  height: 52px;
   border-radius: 50%;
-  margin-right: 7px;
-  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid transparent;
+}
+.agent-badge.on .agent-badge-ring {
+  border-color: var(--accent);
+}
+.agent-badge-circle {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.agent-badge.on .agent-badge-circle {
+  color: #fff;
+  background: var(--accent);
+}
+/* the dot sits on the circle's edge, cut out of it by a ring of the page's color */
+.agent-badge-dot {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--background);
+}
+.agent-badge-name {
+  max-width: 58px;
+  line-height: 12px;
+  text-align: center;
+  /* one line: the short names fit; a longer one ends in "…" */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--on-surface-variant);
+}
+.agent-badge.on .agent-badge-name {
+  color: var(--on-surface);
+  font-weight: 600;
 }
 
 /* ------------------------------------------------------------------ feed */
@@ -441,6 +482,20 @@
   justify-content: flex-end;
   gap: 4px;
   padding: 4px 2px 0 0;
+}
+/* "+2 context" beside the eye (MessageBubble.kt contextSent) */
+.user-actions .context-sent {
+  align-self: center;
+  border: 0;
+  background: none;
+  color: var(--claude);
+  font-size: 10.5px;
+  padding: 2px 3px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.user-actions .context-sent:hover {
+  background: color-mix(in srgb, var(--claude) 12%, transparent);
 }
 
 /* ------------------------------------------------------------------ assistant footer + token pill */
@@ -782,6 +837,152 @@
   white-space: pre;
 }
 
+/* the app's card parts (AgentToolCallCard.kt / ToolOutputText.kt / ToolPictures.kt) */
+.tool-pics {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  margin: 0 4px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: calc(10 * var(--sp));
+  font-weight: 700;
+  color: var(--on-surface-variant);
+  background: color-mix(in srgb, var(--on-surface-variant) 12%, transparent);
+}
+.tool-out-cmdwrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.tool-out-cmdwrap .tool-out-cmd {
+  white-space: pre-wrap;
+  line-height: 1.45;
+}
+.tool-path {
+  cursor: pointer;
+}
+.tool-path-dir {
+  font-weight: 400;
+  color: gray;
+}
+.tool-out-note {
+  margin-bottom: 4px;
+  font-size: calc(10.5 * var(--sp));
+  color: gray;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tool-fold {
+  margin-top: 6px;
+  padding: 4px 0;
+  border-radius: 6px;
+  font-size: calc(11 * var(--sp));
+  font-weight: 700;
+  color: var(--primary);
+}
+.tool-fold:hover {
+  text-decoration: underline;
+}
+.tool-out-cmdwrap .tool-fold {
+  margin-top: 2px;
+  opacity: 0.75;
+}
+.tool-out-text.numbered {
+  white-space: normal;
+}
+.tool-num-row {
+  white-space: pre;
+  min-width: max-content;
+}
+.tool-num {
+  color: gray;
+  user-select: none;
+}
+.tool-pictures {
+  margin-bottom: 8px;
+}
+.tp-folder {
+  margin-bottom: 4px;
+  font-size: calc(10.5 * var(--sp));
+  color: color-mix(in srgb, var(--on-surface-variant) 70%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tp-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.tp-cell {
+  min-width: 0;
+}
+.tp-pic {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 110px;
+  padding: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--on-surface) 10%, transparent);
+  background: var(--editor-bg);
+  cursor: zoom-in;
+}
+.tp-pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tp-pic.whole {
+  height: auto;
+  min-height: 72px;
+  max-height: 340px;
+  border-radius: 12px;
+}
+.tp-pic.whole img {
+  height: auto;
+  max-height: 340px;
+  object-fit: contain;
+}
+.tp-name {
+  margin-top: 2px;
+  font-size: calc(10 * var(--sp));
+  color: color-mix(in srgb, var(--on-surface-variant) 70%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tp-more {
+  width: 100%;
+  height: 110px;
+  border-radius: 10px;
+  font-size: calc(18 * var(--sp));
+  font-weight: 700;
+  color: var(--on-surface);
+  background: color-mix(in srgb, var(--on-surface) 10%, var(--editor-bg));
+}
+.tp-missing {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 110px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: calc(11 * var(--sp));
+  color: gray;
+  background: color-mix(in srgb, var(--on-surface) 5%, transparent);
+}
+.tp-missing.whole {
+  height: 72px;
+}
+
 /* diff rows (UnifiedDiffViewer) */
 .diff {
   border-radius: 6px;
@@ -831,6 +1032,11 @@
 .diff-line.meta {
   background: var(--editor-panel);
   color: var(--editor-muted);
+}
+/* "⋯ N unchanged lines" (DiffHighlight.kt diffView's FOLD rows) */
+.diff-line.fold {
+  color: var(--editor-muted);
+  font-style: italic;
 }
 .diff-num {
   width: 34px;
@@ -1007,6 +1213,18 @@
   width: 100%;
   padding: 10px 14px;
 }
+.summary-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  flex: none;
+}
+.summary-copy:hover {
+  background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+}
 .summary-icon {
   width: 24px;
   height: 24px;
@@ -1065,9 +1283,17 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 24px;
+  padding: 24px 24px 12px;
   text-align: center;
+}
+/* the greeting / setup card, centred in the space above the pinned agent picker */
+.empty-main {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
 }
 .empty-title {
   font-size: calc(22 * var(--sp));

@@ -2,12 +2,14 @@
 // icon, action verb, command — that expands into the terminal-style output (a diff for file edits).
 // Question tools (ASK_CHOICE) show ChoiceQuestionnaireCard's compact states (the questions themselves are answered in
 // the docked question panel).
-import { createMemo, createSignal, For, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, on, Show } from 'solid-js';
 import type { ChoiceQuestionnaire, ToolCall } from '@shared/model';
 import { Collapse, Dialog, Icon, IconButton, type IconName } from '../ui/primitives';
 import { alpha, formatDuration } from '../util/format';
-import { copyText, openConversation, readImage, send, sendMessage, state, stop } from '../state/store';
+import { chatWorkspaceUri, copyText, openLinkedConversation, readImage, send, sendMessage, state, stop } from '../state/store';
 import { DiffView, looksLikeDiff } from './CodeBlock';
+import { ToolPictures } from './ToolPictures';
+import { CARD_FOLD_DIFF_LINES, CARD_FOLD_LINES, COMMAND_FOLD_LINES, LINE_RANGE, commonFolder, headLines, lineCount, numberedRows, shortPath, splitPath, tailLines } from './toolCardText';
 import { hasIcon } from '../ui/iconData';
 import { fileLinkToPath } from '../util/paths';
 
@@ -37,8 +39,29 @@ import { createResource } from 'solid-js';
 
 // ToolCallExpansionCache: survives re-renders; cleared when another chat opens
 const [expansion, setExpansion] = createSignal<Record<string, boolean>>({});
-export const clearToolExpansion = () => setExpansion({});
+// parts of an opened card the user unfolded ("lines": all of a long output, "command": a long command)
+const [parts, setParts] = createSignal<Record<string, boolean>>({});
+export const clearToolExpansion = () => {
+  setExpansion({});
+  setParts({});
+};
+/** The open cards (and their unfolded parts) of the chat on screen, to come back to (ChatViewStash). */
+export const toolExpansionSnapshot = () => ({ cards: expansion(), parts: parts() });
+export const restoreToolExpansion = (s: { cards: Record<string, boolean>; parts: Record<string, boolean> }) => {
+  setExpansion(s.cards);
+  setParts(s.parts);
+};
 const keyOf = (t: ToolCall) => (t.stepIndex != null ? `step_${t.stepIndex}` : `id_${t.id}`);
+const partOpen = (t: ToolCall, part: string) => parts()[`${keyOf(t)}:${part}`] === true;
+const togglePart = (t: ToolCall, part: string) => setParts((m) => ({ ...m, [`${keyOf(t)}:${part}`]: !m[`${keyOf(t)}:${part}`] }));
+
+/** The text a tool returns with a picture and nothing else to say (ToolCardText.kt IMAGE_FILLER). */
+const IMAGE_FILLER =
+  /^\s*(showing binary file of type \S+|image read successfully\.?|\[image]|\(file inspected by model\)|read image file[^\n]*|image file read[^\n]*)\s*$/is;
+const isImageFiller = (o: string) => !o.trim() || IMAGE_FILLER.test(o);
+const BADGE_IMAGE_EXTS = /\.(png|jpe?g|gif|webp|bmp|svg|ico|heic|avif)$/i;
+/** manage_task → manage task (AgentToolCallCard.kt readableToolName). */
+const readableToolName = (n: string) => n.trim().replace(/_/g, ' ').replace(/\s+/g, ' ') || 'tool';
 
 const MAX_OUTPUT_LINES = 2000;
 
@@ -117,6 +140,18 @@ function ToolRow(props: { call: ToolCall }) {
   const t = () => props.call;
   const expanded = () => expansion()[keyOf(t())] ?? false;
   const toggle = () => setExpansion((m) => ({ ...m, [keyOf(t())]: !expanded() }));
+  // a card whose step came without its detail (Antigravity): opening it reads that one step (the host asks once; a
+  // failed read is tried again when the card is opened again)
+  const wantDetail = createMemo(() => expanded() && !!t().detailPending);
+  createEffect(
+    on(
+      wantDetail,
+      (ask) => {
+        const c = state.chat.conversationId;
+        if (ask && c) send({ type: 'toolDetail', conversationId: c, toolId: t().id });
+      },
+    ),
+  );
 
   const type = () => t().toolType;
   const isSystem = () => type() === 'SYSTEM_NOTIFICATION' || t().name === 'system_notice';
@@ -167,7 +202,7 @@ function ToolRow(props: { call: ToolCall }) {
       if (isSystem()) return 'System:';
       if (isSubagent()) return 'Subagent';
       // a tool with no type of its own: the agent's verb ("Checked", "Messaged"), never "Ran bash"
-      if (ty === 'UNKNOWN') return t().label || 'Done';
+      if (ty === 'UNKNOWN') return t().label || `Ran ${readableToolName(t().name)}`;
       switch (ty) {
         case 'SEARCH_WEB':
           return 'Web search';
@@ -178,7 +213,7 @@ function ToolRow(props: { call: ToolCall }) {
         case 'VIEW_FILE':
           return 'Read file';
         case 'EDIT_FILE':
-          return 'Edited file';
+          return t().createdFile ? 'Created file' : 'Edited file';
         case 'LIST_DIR':
           return 'Listed directory';
         case 'FIND':
@@ -282,6 +317,8 @@ function ToolRow(props: { call: ToolCall }) {
   };
   const emptyMessage = () => {
     const ty = type();
+    // its detail is being read (Antigravity: the stream sent the step without it, see the effect below)
+    if (t().detailPending) return 'Loading…';
     if (running()) {
       if (ty === 'VIEW_FILE') return 'Reading file contents...';
       if (ty === 'EDIT_FILE') return 'Applying file modifications...';
@@ -364,6 +401,51 @@ function ToolRow(props: { call: ToolCall }) {
   });
   const showDiff = () => type() === 'EDIT_FILE' && !!t().output && looksLikeDiff(t().output);
 
+  // ---- the app's card parts (AgentToolCallCard.kt / ToolOutputText.kt)
+  const images = () => t().images ?? [];
+  // the header's picture count: an image file read whose step came without its detail counts as 1 until opened
+  const badgeCount = () =>
+    images().length || (type() === 'VIEW_FILE' && t().detailPending && success() && BADGE_IMAGE_EXTS.test(t().filePath ?? '') ? 1 : 0);
+  const project = () => chatWorkspaceUri();
+  const isFileCard = () => type() === 'VIEW_FILE' || type() === 'EDIT_FILE' || type() === 'LIST_DIR';
+  const isSearchCard = () => type() === 'GREP_SEARCH' || type() === 'FIND';
+  /** "File: ~/projects/app/ main.kt": the folder and the name of a file card's full path. */
+  const shownPath = () => {
+    const p = t().filePath;
+    return p && (isFileCard() || isSearchCard()) ? splitPath(shortPath(p, project())) : null;
+  };
+  const pictureNames = () => images().map((a) => a.name || 'picture');
+  const pictureFolder = () => {
+    const paths = images().map((a) => a.path).filter((p) => p && /^([/\\]|[A-Za-z]:)/.test(p));
+    return images().length > 1 && paths.length === images().length ? commonFolder(paths, project()) : null;
+  };
+  /** The text under the pictures: none when it only says a picture was read. */
+  const shownText = () => (images().length && isImageFiller(t().output) ? '' : t().output);
+  const commandOpen = () => partOpen(t(), 'command');
+  const commandLong = () => lineCount(commandLine()) > COMMAND_FOLD_LINES;
+  const shownCommand = () => (commandLong() && !commandOpen() ? headLines(commandLine(), COMMAND_FOLD_LINES) + ' …' : commandLine());
+  /** A long result shows its start (a failed command its end, where the error is) until "Show all". */
+  const fold = createMemo(() => {
+    const text = shownText();
+    const diff = showDiff();
+    const foldAt = diff ? CARD_FOLD_DIFF_LINES : CARD_FOLD_LINES;
+    const total = lineCount(text);
+    const canFold = !!text && total > foldAt + 3;
+    const fromEnd = failed() && !diff;
+    const open = partOpen(t(), 'lines');
+    const folded = canFold && !open;
+    const visible = !folded ? text : fromEnd ? tailLines(text, foldAt) : headLines(text, foldAt);
+    return { foldAt, total, canFold, fromEnd, open, folded, visible };
+  });
+  /** A file read: its line numbers as a gutter (from the first line the agent read). */
+  const numbered = createMemo(() => {
+    const first = t().firstLine;
+    if (first == null || type() !== 'VIEW_FILE' || showDiff()) return null;
+    const f = fold();
+    const start = first + (f.folded && f.fromEnd ? f.total - f.foldAt : 0);
+    return numberedRows(f.visible, start);
+  });
+
   return (
     <div class="tool">
       <button class="tool-head" onClick={toggle} aria-expanded={expanded()}>
@@ -383,7 +465,8 @@ function ToolRow(props: { call: ToolCall }) {
             title="Open subagent"
             onClick={(e) => {
               e.stopPropagation();
-              openConversation(t().subagentConversationId!);
+              // with a way back (the top bar's back arrow), to this card: a child chat may not be in the chat list
+              openLinkedConversation(t().subagentConversationId!, true);
             }}
           >
             <Icon name="open_in_new" size={14} />
@@ -417,6 +500,13 @@ function ToolRow(props: { call: ToolCall }) {
               )}
             </For>
           )}
+        </Show>
+        {/* the tool returned pictures: shown when the card is opened */}
+        <Show when={badgeCount() > 0}>
+          <span class="tool-pics" title={`${badgeCount()} picture${badgeCount() > 1 ? 's' : ''}`}>
+            <Icon name="image" size={11} />
+            {badgeCount()}
+          </span>
         </Show>
         <Show when={t().durationMs && t().durationMs! > 0}>
           <span class="tool-dur">{formatDuration(t().durationMs)}</span>
@@ -467,29 +557,110 @@ function ToolRow(props: { call: ToolCall }) {
       <Collapse when={expanded()}>
         <div class="tool-out">
           <div class="tool-out-head">
-            <span class="tool-out-cmd" classList={{ mono: type() === 'BASH' || type() === 'MCP' }}>
-              {commandLine()}
-            </span>
+            <Show
+              when={shownPath() && isFileCard()}
+              fallback={
+                <div class="tool-out-cmdwrap">
+                  <span class="tool-out-cmd" classList={{ mono: type() === 'BASH' || type() === 'MCP' }}>
+                    {shownCommand()}
+                  </span>
+                  {/* a long command (a heredoc, a script in one line) shows its first lines until it is opened */}
+                  <Show when={commandLong()}>
+                    <button class="tool-fold" onClick={() => togglePart(t(), 'command')}>
+                      {commandOpen() ? 'Show less ▲' : 'Show full command ▼'}
+                    </button>
+                  </Show>
+                </div>
+              }
+            >
+              {/* "File: ~/projects/app/ main.kt (lines 1-40)": the folder dim, the name bold; a click copies the whole path */}
+              <span
+                class="tool-out-cmd tool-path"
+                role="button"
+                title={`${t().filePath} (click to copy)`}
+                onClick={() => copyText(t().filePath!, 'Path copied')}
+              >
+                {type() === 'LIST_DIR' ? 'Folder: ' : 'File: '}
+                <span class="tool-path-dir">{shownPath()![0]}</span>
+                {shownPath()![1] || shownPath()![0] || t().command}
+                <span class="tool-path-dir">{LINE_RANGE.exec(t().command)?.[0] ?? ''}</span>
+              </span>
+            </Show>
             <Show when={t().durationMs && t().durationMs! > 0}>
               <span class="tool-out-dur">⏱️ {formatDuration(t().durationMs)}</span>
+            </Show>
+            {/* a file card: straight to the file */}
+            <Show when={t().filePath && (type() === 'VIEW_FILE' || type() === 'EDIT_FILE')}>
+              <IconButton icon="description" size={24} iconSize={13} color="gray" title="Open file" onClick={() => send({ type: 'openFile', path: t().filePath! })} />
             </Show>
             <Show when={canOpenText()}>
               <IconButton icon="open_in_new" size={24} iconSize={13} color="gray" title="Open in editor" onClick={openText} />
             </Show>
             <IconButton icon="copy" size={24} iconSize={13} color="gray" title="Copy Output" onClick={() => copyText(t().output, 'Output copied')} />
           </div>
+          {/* a search: the folder it ran in */}
+          <Show when={shownPath() && isSearchCard()}>
+            <div class="tool-out-note" title={t().filePath!}>
+              In {shownPath()![0] + shownPath()![1]}
+            </div>
+          </Show>
+          {/* how the call was allowed (Claude): about the call, so before its result */}
+          <Show when={t().permission?.trim()}>
+            <div class="tool-out-note">Permission: {t().permission}</div>
+          </Show>
+          {/* a read's or an image tool's pictures are its result: first. A shell command's come after its text. */}
+          <Show when={images().length && type() !== 'BASH'}>
+            <ToolPictures images={images()} names={pictureNames()} folder={pictureFolder()} />
+          </Show>
           <Show
-            when={t().output}
-            fallback={<div class="tool-out-empty">{emptyMessage()}</div>}
+            when={shownText()}
+            fallback={
+              <Show when={!images().length || running()}>
+                <div class="tool-out-empty">{emptyMessage()}</div>
+              </Show>
+            }
           >
-            <Show when={showDiff()} fallback={
-              <pre class="tool-out-text">
-                {output().text}
-                <Show when={output().more > 0}>{`\n… ${output().more} more lines`}</Show>
-              </pre>
-            }>
-              <DiffView diff={t().output} />
+            <Show
+              when={showDiff()}
+              fallback={
+                <Show
+                  when={numbered()}
+                  fallback={
+                    <pre class="tool-out-text">
+                      {fold().folded ? fold().visible : output().text}
+                      <Show when={!fold().folded && output().more > 0}>{`\n… ${output().more} more lines`}</Show>
+                    </pre>
+                  }
+                >
+                  {(n) => (
+                    <pre class="tool-out-text numbered">
+                      <For each={n().rows}>
+                        {([num, line]) => (
+                          <div class="tool-num-row">
+                            <span class="tool-num">{num} │ </span>
+                            {line}
+                          </div>
+                        )}
+                      </For>
+                    </pre>
+                  )}
+                </Show>
+              }
+            >
+              <DiffView diff={t().output} maxRows={fold().folded ? fold().foldAt : undefined} />
             </Show>
+            <Show when={fold().canFold}>
+              <button class="tool-fold" onClick={() => togglePart(t(), 'lines')}>
+                {fold().open
+                  ? 'Show less ▲'
+                  : fold().fromEnd
+                    ? `Show all ${fold().total} lines (${fold().total - fold().foldAt} earlier) ▲`
+                    : `Show all ${fold().total} lines (${fold().total - fold().foldAt} more) ▼`}
+              </button>
+            </Show>
+          </Show>
+          <Show when={images().length && type() === 'BASH'}>
+            <ToolPictures images={images()} names={pictureNames()} folder={pictureFolder()} />
           </Show>
         </div>
       </Collapse>

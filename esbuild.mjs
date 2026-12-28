@@ -1,4 +1,4 @@
-// Bundles the extension host (src/extension.ts) and the dev server (dev/server.ts) for Node.
+// Bundles the extension host (src/extension.ts), the dev server (dev/server.ts) and intelli-web (src/web/main.ts) for Node.
 import * as esbuild from 'esbuild';
 import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
@@ -11,7 +11,7 @@ cpSync('proto', 'dist/proto', { recursive: true });
 // custom plugins: the app's Node plugin runtime (run as a child process) and the plugin SDK docs the developer MCP serves
 cpSync('src/core/plugins/runtime', 'dist/plugin-runtime', { recursive: true });
 cpSync('src/core/plugins/sdk', 'dist/plugin-sdk', { recursive: true });
-// the Intelli Chrome extension lives in its own repository next to this one (intelli/intelli-chrome-extension); the
+// the Intelli Chrome extension lives in its own repository next to this one (spidertox/Antitox-browser-extension); the
 // VSIX ships a copy (Settings → Browser copies it on to ~/.intelli/chrome-extension for "Load unpacked")
 const chromeSrc = resolve(process.env.INTELLI_CHROME_EXTENSION ?? '../intelli-chrome-extension');
 rmSync('dist/chrome-extension', { recursive: true, force: true });
@@ -33,6 +33,8 @@ const common = {
 const configs = [];
 if (!dev) configs.push({ ...common, entryPoints: ['src/extension.ts'], outfile: 'dist/extension.js', external: ['vscode'] });
 configs.push({ ...common, entryPoints: ['dev/server.ts'], outfile: 'dist/dev-server.js' });
+// intelli-web: Intelli in a browser tab without VS Code (src/web/main.ts; packaged by scripts/package-web.mjs)
+configs.push({ ...common, entryPoints: ['src/web/main.ts'], outfile: 'dist/web-server.js' });
 
 if (watch) {
   for (const c of configs) await (await esbuild.context(c)).watch();

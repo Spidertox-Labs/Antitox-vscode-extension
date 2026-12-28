@@ -33,7 +33,7 @@
 21. jarvis one shoudl be workng same like in app, with its setting(no need trigger etc etc though),just whehter to show those chat in sidebar or not, and tba in sidebar to access , create new chat, mcp to control, create new etc(for this mode, need to think if possible or not in extneon to send chat inbackgorund etc etc, if possible then do exact smae, so that user can ask it to use to task, and it can assign taks to other agnet etc etc. No need voice input too, no one going to use, but when task completd or somethign show overlay, thnking, etc etc same like in app it show tehre progress etc etc, i hope you get it(need better planning for this)
 
 22. add note mcp too like in app
-23. need to create a chrome extension for browser called antigem browser extension(see how browser mcp is created we create that mcp inbuilt and connect to antigem browser extension)
+23. need to create a chrome extension for browser called intelli browser extension(see how browser mcp is created we create that mcp inbuilt and connect to intelli browser extension)
 24. custom plugin system same like  in app(for skill only though) as for browser it wont work may be not sure if possible to handle mcp too for that like google flow mcp there is for app.
 25. not to use all those, for each agent, the mcp setting with exact same look like in apps with mcp preset for all those, and for new adding its already there I think, also make sure it show how many tool call, refresh, etc ec just like in app.
 26. we may need google flow mcp extension too for browser(no need to create though as someone has alreayd created , we jsut add preset)

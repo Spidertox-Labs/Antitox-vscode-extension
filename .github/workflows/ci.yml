@@ -1,0 +1,57 @@
+name: CI (Typecheck, Go Bridge Tests & Build)
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout AntiTox Code for VS Code
+        uses: actions/checkout@v4
+        with:
+          path: intelli-vscode-extension
+
+      - name: Checkout Antitox Browser Bridge
+        uses: actions/checkout@v4
+        with:
+          repository: spidertox/Antitox-browser-extension
+          path: intelli-chrome-extension
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: intelli-vscode-extension/package-lock.json
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: intelli-vscode-extension/bridge/go.mod
+          cache-dependency-path: intelli-vscode-extension/bridge/go.sum
+
+      - name: Install npm dependencies
+        working-directory: intelli-vscode-extension
+        run: npm ci
+
+      - name: TypeScript typecheck
+        working-directory: intelli-vscode-extension
+        run: npm run typecheck
+
+      - name: Go bridge tests
+        working-directory: intelli-vscode-extension/bridge
+        run: go test ./...
+
+      - name: Build host, webview, and browser bundle
+        working-directory: intelli-vscode-extension
+        env:
+          INTELLI_CHROME_EXTENSION: ${{ github.workspace }}/intelli-chrome-extension
+        run: npm run build

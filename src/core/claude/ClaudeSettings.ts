@@ -4,7 +4,7 @@
 // the bridge, with timeouts: a page Claude Code can't serve (not installed, bridge down) says so at once.
 // Every settings.json write re-reads the file first and changes only its own keys.
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import type { ModelGroupView, QuotaWindowView, SettingFormField, SettingItem, SettingsPage, SettingsSection } from '../../../shared/protocol';
+import type { ModelGroupView, QuotaWindowView, SettingFormField, SettingItem, SettingsPage, SettingsSection, SignInProgress } from '../../../shared/protocol';
 import type { AgentSettingsProvider } from '../types';
 import { countdownText } from '../agy/quota';
 import {
@@ -144,6 +144,18 @@ export class ClaudeSettings implements AgentSettingsProvider {
 
   private changed() {
     this.b.changed('settings');
+  }
+
+  /** A sign-in change: the settings page and the chat's sign-in card / dialog both show it. */
+  private loginChanged() {
+    this.b.changed('settings');
+    this.b.changed('status');
+  }
+
+  /** The sign-in under way, for the chat (null when none). */
+  signInProgress(): SignInProgress | null {
+    const l = this.login;
+    return l ? { url: l.automatic_url || null, codeUrl: l.manual_url || null } : null;
   }
 
   private err(e: unknown) {
@@ -530,8 +542,9 @@ export class ClaudeSettings implements AgentSettingsProvider {
         error: srv.error || null,
         tools: Array.isArray(srv.tools) ? srv.tools.length : null,
         toolNames: (srv.tools ?? []).map((t: any) => str(t.name)).filter(Boolean),
-        // Claude Code switches servers per chat (/mcp): there is no saved on/off to set from here
-        enabled: null,
+        // off for every chat (Claude's deniedMcpServers, set by the bridge): Claude neither starts nor lists it, the
+        // bridge lists it back as "disabled"; servers of plugins and the like have no switch here
+        enabled: own || srv.status === 'disabled' ? srv.status !== 'disabled' : null,
         reconnect: true,
         editForm: own ? this.mcpFormFor(srv) : null,
         removable: own,
@@ -1068,7 +1081,17 @@ export class ClaudeSettings implements AgentSettingsProvider {
 
   async change(page: string, id: string, value: unknown, rowId?: string): Promise<void> {
     if (page === 'claude.skills') {
-      this.skills.change(id, value);
+      await this.skills.change(id, value, rowId);
+      return;
+    }
+    if (page === 'claude.mcp' && id === MCP_LIST && rowId) {
+      const on = value === true;
+      const cwd = this.b.workspaceDir();
+      // cwd: where Claude itself may have turned it off (/mcp disable), so turning it on there works too
+      const r = await this.mcpChange(rowId, on ? 'Turning on…' : 'Turning off…', () =>
+        this.b.bridgeSend('PATCH', '/api/claude/mcp', { name: rowId, enabled: on, ...(cwd ? { cwd } : {}) }, SLOW),
+      );
+      if (!r?.success) throw new Error(`Could not change ${rowId}: ${r?.error ?? 'the bridge refused'}`);
       return;
     }
     switch (page) {
@@ -1281,7 +1304,7 @@ export class ClaudeSettings implements AgentSettingsProvider {
         if (!r?.success || !r.login) throw new Error(`Sign-in could not start: ${r?.error ?? 'unknown error'}`);
         this.login = r.login;
         this.pollLogin();
-        this.changed();
+        this.loginChanged();
         return;
       }
       case 'claude.signin.open':
@@ -1301,7 +1324,7 @@ export class ClaudeSettings implements AgentSettingsProvider {
         const l = this.login;
         this.stopLogin();
         if (l) await this.b.bridgeSend('DELETE', `/api/claude/auth/login/${encodeURIComponent(l.login_id)}`, undefined, 10_000).catch(() => undefined);
-        this.changed();
+        this.loginChanged();
         return;
       }
     }
@@ -1336,7 +1359,7 @@ export class ClaudeSettings implements AgentSettingsProvider {
           } else if (st.state === 'error') this.b.notify('error', `Claude sign-in failed${st.error ? `: ${st.error}` : ''}`);
           else if (st.state !== 'cancelled') this.b.notify('warning', 'Claude sign-in timed out. Try again from Settings → Claude Code → Account & CLI.');
         }
-        this.changed();
+        this.loginChanged();
       } catch {
         /* keep polling */
       }

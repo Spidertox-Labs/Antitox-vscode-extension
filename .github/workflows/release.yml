@@ -27,12 +27,12 @@ jobs:
 
     steps:
       - name: Checkout AntiTox Code for VS Code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v4
         with:
           path: intelli-vscode-extension
 
-      - name: Checkout Intelli Browser Bridge (Bundled Chrome Extension)
-        uses: actions/checkout@v6
+      - name: Checkout Antitox Browser Bridge (Bundled Chrome Extension)
+        uses: actions/checkout@v4
         with:
           repository: spidertox/Antitox-browser-extension
           path: intelli-chrome-extension
@@ -66,15 +66,17 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=v${VERSION}-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
 
-      - name: Build & Package VSIX (All Targets + Universal)
+      - name: Build & Package VSIX (All Targets + Universal) + Web Bundles
         env:
           INTELLI_CHROME_EXTENSION: ${{ github.workspace }}/intelli-chrome-extension
         run: |
           npm run package:all
           npx --yes @vscode/vsce package --out "intelli-vscode-extension-${{ steps.version.outputs.version }}-universal.vsix"
+          node scripts/package-web.mjs all
           mkdir -p release_output
           mv ./*.vsix release_output/
-          (cd release_output && sha256sum *.vsix > checksums-sha256.txt)
+          mv web-release/* release_output/
+          (cd release_output && sha256sum *.vsix *.tar.gz *.zip > checksums-sha256.txt)
           ls -lh release_output/
 
       - name: Upload Artifact
@@ -91,12 +93,13 @@ jobs:
           tag_name: ${{ steps.version.outputs.tag }}
           name: AntiTox Code for VS Code v${{ steps.version.outputs.version }}
           body: |
-            AntiTox Code for VS Code (formerly Intelli, `spidertox.intelli-vscode-extension`) multi-platform `.vsix` releases (with Go bridge & bundled `Intelli Browser Bridge` Chrome extension).
+            AntiTox Code for VS Code (formerly Intelli, `spidertox.intelli-vscode-extension`) multi-platform `.vsix` & standalone browser web bundles (with bundled Go bridge & `Antitox Browser Bridge` Chrome extension).
 
             - Version: v${{ steps.version.outputs.version }}
             - Built from commit: ${{ github.sha }}
             - Per-platform VSIX: `linux-x64`, `linux-arm64`, `darwin-x64`, `darwin-arm64`, `win32-x64`
             - Universal VSIX: `intelli-vscode-extension-${{ steps.version.outputs.version }}-universal.vsix`
+            - Standalone browser web bundles: `intelli-web-<platform>.tar.gz` / `.zip`
             - Checksums attached in `checksums-sha256.txt`
           files: intelli-vscode-extension/release_output/*
         env:

@@ -1,7 +1,8 @@
 package claude
 
-// Crew bots (the extension's src/core/crew): a bot's chat is a normal session started with the bot's persona, its
-// own MCP servers and its tool limits. They are spawn options like the model; a change restarts the process before
+// Crew bots / Teams members (the VS Code extension's src/core/crew, the app's data/teams): a member's chat is a normal
+// session started with its persona, its own MCP servers and its tool limits. Ported from the VS Code bridge fork with
+// the same wire format (`crew` in bridge_config). They are spawn options like the model; a change restarts the process before
 // the next prompt (the chat resumes from its transcript, so nothing is lost).
 
 import (

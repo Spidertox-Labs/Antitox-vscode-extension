@@ -1,9 +1,9 @@
 {
   "name": "intelli-vscode-extension",
   "displayName": "AntiTox Code for VS Code",
-  "description": "One chat UI for Antigravity (agy), Claude Code, Codex and OpenCode \u2014 AntiTox Code (formerly Intelli) inside VS Code (https://github.com/spidertox/AntiTox-Code).",
+  "description": "One chat UI for Antigravity (agy), Claude Code, Codex and OpenCode \u2014 AntiTox Code (formerly Intelli) inside VS Code and the browser (https://github.com/spidertox/Antitox-Code).",
   "publisher": "spidertox",
-  "version": "0.2.1",
+  "version": "0.4.0",
   "license": "GPL-3.0",
   "private": true,
   "engines": {
@@ -75,6 +75,11 @@
       {
         "command": "intelli.focus",
         "title": "Focus Chat Input",
+        "category": "AntiTox Code"
+      },
+      {
+        "command": "intelli.teams.open",
+        "title": "Open Teams",
         "category": "AntiTox Code"
       },
       {
@@ -150,7 +155,7 @@
         "intelli.bridgePort": {
           "type": "number",
           "default": 1244,
-          "description": "Port of the AntiTox Code bridge (127.0.0.1)."
+          "description": "Port of the Intelli bridge (127.0.0.1)."
         },
         "intelli.hubPort": {
           "type": "number",
@@ -171,7 +176,7 @@
         "intelli.mcpPort": {
           "type": "number",
           "default": 1246,
-          "description": "Port of AntiTox Code's built-in MCP servers (notes, theme, Jarvis, browser\u2026) on 127.0.0.1."
+          "description": "Port of Intelli's built-in MCP servers (notes, theme, Jarvis, browser\u2026) on 127.0.0.1."
         }
       }
     },
@@ -207,6 +212,8 @@
     "build": "npm run build:host && npm run build:webview",
     "build:single": "npm run build:all",
     "build:all": "npm run build:bridge && npm run build",
+    "package:web": "node scripts/package-web.mjs all",
+    "web": "node esbuild.mjs --dev && vite build --config webview/vite.config.ts && node dist/web-server.js --open",
     "watch:host": "node esbuild.mjs --watch",
     "dev:webview": "vite --config webview/vite.config.ts",
     "dev:server": "node esbuild.mjs --dev && node dist/dev-server.js",
@@ -226,10 +233,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/spidertox/AntiTox-Code-vscode-extension.git"
+    "url": "https://github.com/spidertox/Antitox-vscode-extension.git"
   },
   "bugs": {
-    "url": "https://github.com/spidertox/AntiTox-Code-vscode-extension/issues"
+    "url": "https://github.com/spidertox/Antitox-vscode-extension/issues"
   },
   "homepage": "https://antitox-code.pages.dev/",
   "devDependencies": {
@@ -238,9 +245,15 @@
     "@types/node": "^26.6.6",
     "@types/vscode": "^1.90.0",
     "@types/ws": "^8.18.2",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-unicode11": "^0.9.0",
+    "@xterm/addon-web-links": "^0.12.0",
+    "@xterm/addon-webgl": "^0.19.0",
+    "@xterm/xterm": "^6.0.0",
     "esbuild": "^0.28.2",
     "katex": "^0.16.22",
     "mermaid": "^12.3.0",
+    "monaco-editor": "^0.58.0",
     "solid-js": "^1.9.18",
     "typescript": "^7.0.2",
     "vite": "^8.3.7",

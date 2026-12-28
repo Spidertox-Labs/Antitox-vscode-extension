@@ -17,6 +17,7 @@ package codex
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,6 +31,8 @@ import (
 	"sync"
 	"time"
 
+	"gemini-server/pkg/attention"
+	"gemini-server/pkg/phoneenv"
 	"gemini-server/pkg/procgroup"
 )
 
@@ -67,13 +70,17 @@ var appHandledRequests = map[string]bool{
 
 // methods that need the bridge subscribed to the thread, or its events never reach the app.
 var needsSubscription = map[string]bool{
-	"turn/start":             true,
-	"thread/queue/add":       true,
-	"thread/queue/start":     true,
-	"thread/compact/start":   true,
-	"thread/shellCommand":    true,
-	"review/start":           true,
-	"thread/settings/update": true,
+	"turn/start":                   true,
+	"thread/queue/add":             true,
+	"thread/queue/start":           true,
+	"thread/compact/start":         true,
+	"thread/shellCommand":          true,
+	"review/start":                 true,
+	"thread/settings/update":       true,
+	"thread/realtime/start":        true,
+	"thread/realtime/stop":         true,
+	"thread/realtime/appendText":   true,
+	"thread/realtime/appendSpeech": true,
 }
 
 // methods the bridge owns; the app may not send them.
@@ -134,6 +141,10 @@ type process struct {
 	nextID  int64
 	calls   map[int64]chan rpcResult
 	started time.Time
+
+	pluginPipes map[string]*io.PipeWriter // protected by mu
+	pluginsMu   sync.Mutex
+	plugins     *pluginIndex
 }
 
 // Manager owns the Codex app-server process and serves /api/codex/.
@@ -161,6 +172,8 @@ type Manager struct {
 	pendingIDs map[string]string          // gen:rawID → key
 	reqCounter int64
 	threads    map[string]time.Time // subscribed thread id → last activity
+	// attnFinal: each working thread's last answer so far, for the attention feed (attention.go)
+	attnFinal map[string]string
 
 	verMu      sync.Mutex
 	verBin     string
@@ -171,6 +184,18 @@ type Manager struct {
 	job   *installJob
 
 	reaperOnce sync.Once
+
+	// custom providers (providers.go)
+	provMu       sync.Mutex
+	provCache    *providersFile
+	catalogFresh map[string]bool   // provider id → its model catalog was written by this run
+	threadProv   map[string]string // thread id → custom provider id it runs on ("" = Codex's own provider)
+	// DescribeModels (set by main) fills in what a custom endpoint's model list leaves out, from the models.dev catalog.
+	DescribeModels func(ctx context.Context, entries []map[string]interface{}) []ModelCaps
+
+	// realtime voice subscribers (voice.go)
+	realtimeMu   sync.Mutex
+	realtimeSubs map[string]map[chan realtimeEvent]struct{}
 }
 
 func NewManager(homeDir, workspaceDir, binPath string) *Manager {
@@ -187,6 +212,8 @@ func NewManager(homeDir, workspaceDir, binPath string) *Manager {
 		pending:      make(map[string]*PendingRequest),
 		pendingIDs:   make(map[string]string),
 		threads:      make(map[string]time.Time),
+		catalogFresh: make(map[string]bool),
+		threadProv:   make(map[string]string),
 	}
 }
 
@@ -204,7 +231,7 @@ func (m *Manager) termuxPrefix() string {
 }
 
 // termuxNative reports a native Termux environment (not proot Ubuntu, which has its own /etc/os-release), where
-// Codex comes from the Termux package repository (`pkg install codex`).
+// Codex comes from the Termux package repository (`pkg install openssl codex`).
 func (m *Manager) termuxNative() bool {
 	prefix := m.termuxPrefix()
 	if prefix == "" {
@@ -219,15 +246,10 @@ func (m *Manager) termuxNative() bool {
 
 // ResolveBinary finds the codex executable: the flag, $CODEX_BIN, PATH, then the usual install folders.
 func (m *Manager) ResolveBinary() (string, error) {
-	// a path given with --codex-bin is the only place looked at (the extension always names one: the user's, else
-	// ~/.local/bin/codex), like the app
-	if m.BinPath != "" {
-		if fi, err := os.Stat(m.BinPath); err == nil && !fi.IsDir() {
-			return m.BinPath, nil
-		}
-		return "", fmt.Errorf("%w at %s (install it, or set its path)", errNotInstalled, m.BinPath)
-	}
 	candidates := []string{}
+	if m.BinPath != "" {
+		candidates = append(candidates, m.BinPath)
+	}
 	if env := os.Getenv("CODEX_BIN"); env != "" {
 		candidates = append(candidates, env)
 	}
@@ -260,7 +282,7 @@ func (m *Manager) ResolveBinary() (string, error) {
 		}
 	}
 	if m.termuxNative() {
-		return "", fmt.Errorf("%w (install it with `pkg install codex`, or pass --codex-bin)", errNotInstalled)
+		return "", fmt.Errorf("%w (install it with `pkg install openssl codex`, or pass --codex-bin)", errNotInstalled)
 	}
 	return "", fmt.Errorf("%w (install it from the app, or pass --codex-bin)", errNotInstalled)
 }
@@ -272,6 +294,7 @@ var errNotInstalled = errors.New("codex not found")
 // which stays preloaded, to run /bin/bash); the official Linux build is static, so it runs in proot as is.
 func (m *Manager) command(ctx context.Context, bin string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, bin, args...)
+	procgroup.HideConsole(cmd)
 	env := os.Environ()
 	hasTmp := false
 	for _, e := range env {
@@ -284,7 +307,6 @@ func (m *Manager) command(ctx context.Context, bin string, args ...string) *exec
 		env = append(env, "TMPDIR="+filepath.Join(prefix, "tmp"))
 	}
 	cmd.Env = env
-	procgroup.HideConsole(cmd)
 	return cmd
 }
 
@@ -406,6 +428,9 @@ func (m *Manager) start() (*process, error) {
 		return nil, err
 	}
 	cmd := m.command(context.Background(), bin, "app-server", "--listen", "stdio://")
+	if err := phoneenv.Apply(cmd, "CODEX"); err != nil {
+		return nil, err
+	}
 	dir := m.WorkspaceDir
 	if fi, err := os.Stat(dir); dir == "" || err != nil || !fi.IsDir() {
 		dir = m.HomeDir
@@ -485,9 +510,15 @@ func (m *Manager) start() (*process, error) {
 // be answered, and none of its threads are subscribed any more).
 func (m *Manager) onExit(p *process) {
 	p.mu.Lock()
+	for _, pipe := range p.pluginPipes {
+		pipe.CloseWithError(errors.New("codex app-server exited"))
+	}
 	calls := p.calls
 	p.calls = map[int64]chan rpcResult{}
 	p.mu.Unlock()
+	p.pluginsMu.Lock()
+	p.clearPlugins()
+	p.pluginsMu.Unlock()
 	for _, ch := range calls {
 		ch <- rpcResult{err: errors.New("codex app-server exited")}
 	}
@@ -503,6 +534,7 @@ func (m *Manager) onExit(p *process) {
 		}
 	}
 	m.threads = make(map[string]time.Time)
+	m.attnFinal = nil
 	m.evMu.Unlock()
 
 	errText := ""
@@ -513,6 +545,7 @@ func (m *Manager) onExit(p *process) {
 		}
 	}
 	m.broadcastState("exited", errText)
+	attention.Default().AgentGone(attention.Codex, errText)
 }
 
 func (m *Manager) stopProcess(p *process) {
@@ -605,15 +638,12 @@ func (m *Manager) Call(ctx context.Context, method string, params json.RawMessag
 	}
 	_ = json.Unmarshal(params, &head)
 	if needsSubscription[method] && head.ThreadID != "" && !m.subscribed(head.ThreadID) {
-		if _, err := m.call(ctx, p, "thread/resume", map[string]interface{}{"threadId": head.ThreadID, "excludeTurns": true}); err != nil {
+		resume, _ := json.Marshal(map[string]interface{}{"threadId": head.ThreadID, "excludeTurns": true})
+		if _, err := m.callProv(ctx, p, "thread/resume", resume); err != nil {
 			return nil, err
 		}
 	}
-	var prm interface{}
-	if len(params) > 0 && string(params) != "null" {
-		prm = params
-	}
-	res, err := m.call(ctx, p, method, prm)
+	res, err := m.callProv(ctx, p, method, params)
 	if err == nil && head.ThreadID != "" {
 		switch method {
 		// these end the bridge's subscription (app-server unloads the thread once it is idle)
@@ -630,9 +660,33 @@ func (m *Manager) Call(ctx context.Context, method string, params json.RawMessag
 func (m *Manager) readLoop(p *process, r io.Reader) {
 	rd := bufio.NewReaderSize(r, 1<<20)
 	for {
-		line, err := rd.ReadBytes('\n')
-		if len(line) > 0 {
-			m.handleLine(p, line)
+		line, err := rd.ReadSlice('\n')
+		if id := pluginReplyID(line); id != "" {
+			// Drain even after cancellation. Never assemble a catalog in ReadBytes.
+			p.mu.Lock()
+			pipe := p.pluginPipes[id]
+			p.mu.Unlock()
+			for {
+				if pipe != nil {
+					_, _ = pipe.Write(line)
+				}
+				if err != bufio.ErrBufferFull {
+					break
+				}
+				line, err = rd.ReadSlice('\n')
+			}
+			if pipe != nil {
+				pipe.Close()
+			}
+		} else if len(line) > 0 {
+			// Notifications can retain the frame after this buffer is reused.
+			owned := bytes.Clone(line)
+			if err == bufio.ErrBufferFull {
+				var tail []byte
+				tail, err = rd.ReadBytes('\n')
+				owned = append(owned, tail...)
+			}
+			m.handleLine(p, owned)
 		}
 		if err != nil {
 			return
@@ -641,7 +695,7 @@ func (m *Manager) readLoop(p *process, r io.Reader) {
 }
 
 func (m *Manager) handleLine(p *process, line []byte) {
-	line = []byte(strings.TrimSpace(string(line)))
+	line = bytes.TrimSpace(line)
 	if len(line) == 0 {
 		return
 	}
@@ -710,6 +764,7 @@ func (m *Manager) onServerRequest(p *process, msg wireMessage, line []byte) {
 		m.threads[tid] = time.Now()
 	}
 	req.Seq = m.appendLocked(line, key)
+	m.attnRequestLocked(req)
 	m.evMu.Unlock()
 }
 
@@ -740,6 +795,14 @@ func (m *Manager) onNotification(p *process, msg wireMessage, line []byte) {
 	if tid != "" {
 		if _, ok := m.threads[tid]; ok {
 			m.threads[tid] = time.Now()
+		}
+	}
+	m.attnNotificationLocked(msg.Method, tid, msg.Params, key)
+	if strings.HasPrefix(msg.Method, "thread/realtime/") {
+		m.dispatchRealtime(tid, msg.Method, msg.Params)
+		// high-volume / signaling-only frames are consumed directly by voice.go and should not evict chat history
+		if msg.Method == "thread/realtime/outputAudio/delta" || msg.Method == "thread/realtime/sdp" {
+			return
 		}
 	}
 	m.appendLocked(line, key)
@@ -776,6 +839,7 @@ func (m *Manager) ReplyRequest(key string, result json.RawMessage, rpcErr *RPCEr
 	if !ok {
 		return errors.New("this request was already answered or has expired")
 	}
+	attention.Default().RemoveWaiting(attention.Codex, "", key)
 	m.mu.Lock()
 	p := m.proc
 	m.mu.Unlock()

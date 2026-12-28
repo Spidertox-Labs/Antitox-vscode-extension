@@ -2,13 +2,21 @@
 // appearance), the pages the host sent, and optimistic edits. The host re-sends a page after every change.
 import { batch, createSignal } from 'solid-js';
 import { createStore, produce, reconcile } from 'solid-js/store';
-import type { SettingItem, SettingsPage, UiPrefs } from '@shared/protocol';
+import type { SettingItem, SettingsIndexEntry, SettingsPage, UiPrefs } from '@shared/protocol';
 import { host } from '../host';
 import { patchUiPrefs } from '../theme';
 
 /** Pages the view draws itself (the settings root's Appearance group). */
 export const LOCAL_THEMES = 'local:themes';
 export const LOCAL_APPEARANCE = 'local:appearance';
+/** Settings → Pets (the gallery and how the pet behaves) and one pet's own page (`local:pet:<kind>`). */
+export const LOCAL_PETS = 'local:pets';
+export const LOCAL_PET_PREFIX = 'local:pet:';
+/** A picture pet's own page (`local:pack:<id>`) and the Pet Store. */
+export const LOCAL_PACK_PREFIX = 'local:pack:';
+export const LOCAL_PETSTORE = 'local:petstore';
+/** Settings → Teams (the chat list switch, fresh chats; teams/TeamsSettings.tsx). */
+export const LOCAL_TEAMS = 'local:teams';
 
 export interface StackEntry {
   id: string;
@@ -50,8 +58,22 @@ export function retryPage(id: string) {
   requestPage(id);
 }
 
+// ------------------------------------------------------------------ search (src/core/settingsIndex.ts)
+
+/** The host's page links and settings (null: not asked yet / on the way). */
+export const [settingsIndex, setSettingsIndex] = createSignal<SettingsIndexEntry[] | null>(null);
+let indexAsked = 0;
+
+/** The search box got focus: the host walks its pages (it keeps them 2 minutes), the view filters as the user types. */
+export function requestSettingsIndex() {
+  if (Date.now() - indexAsked < 30_000) return;
+  indexAsked = Date.now();
+  host.send({ type: 'requestSettingsIndex' });
+}
+
 host.onMessage((m) => {
-  if (m.type === 'settings') setSettings('pages', m.page.id, reconcile(m.page, { key: 'id', merge: false }));
+  if (m.type === 'settingsIndex') setSettingsIndex(m.entries);
+  else if (m.type === 'settings') setSettings('pages', m.page.id, reconcile(m.page, { key: 'id', merge: false }));
   else if (m.type === 'settingDone') {
     const exact = busyKey(m.page, m.id, m.rowId, m.actionId);
     batch(() => {

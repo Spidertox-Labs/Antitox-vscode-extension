@@ -155,6 +155,7 @@ func TestRestoreRoundTripAndUserRepoUntouched(t *testing.T) {
 
 func TestNestedRepository(t *testing.T) {
 	m, proj := setup(t)
+	m.waitWarm()
 	nested := filepath.Join(proj, "lib")
 	write(t, filepath.Join(nested, "x.txt"), "x1\n")
 	sh(t, nested, "init", "-q")
@@ -198,6 +199,7 @@ func TestNestedRepository(t *testing.T) {
 
 func TestLargeFilesAndTracking(t *testing.T) {
 	m, proj := setup(t)
+	m.waitWarm()
 	if _, err := m.UpdateSettings(SettingsPatch{MaxFileMB: intPtr(1)}); err != nil {
 		t.Fatal(err)
 	}
@@ -235,12 +237,21 @@ func TestLargeFilesAndTracking(t *testing.T) {
 
 func TestDeleteOldKeepsNewAndLookup(t *testing.T) {
 	m, proj := setup(t)
+	m.waitWarm()
+	p, err := m.project(proj, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Prevent the async autoCleanup spawned by turn() from deleting the backdated checkpoint
+	// before m.Delete runs or racing with t.TempDir() cleanup.
+	p.mu.Lock()
+	p.lastCleanup = time.Now()
+	p.mu.Unlock()
 	old := turn(t, m, proj, "c", "k-old")
 	write(t, filepath.Join(proj, "a.txt"), "a-mid\n")
 	mid := turn(t, m, proj, "c", "k-mid")
 	write(t, filepath.Join(proj, "a.txt"), "a-new\n")
 
-	p := m.projects[projectKey(proj)]
 	p.mu.Lock()
 	p.find(old.ID).Time = time.Now().Add(-40 * 24 * time.Hour).UnixMilli()
 	p.mu.Unlock()
@@ -276,6 +287,7 @@ func TestDeleteOldKeepsNewAndLookup(t *testing.T) {
 
 func TestOtherChatWarningAndFileToFolder(t *testing.T) {
 	m, proj := setup(t)
+	m.waitWarm()
 	cp := turn(t, m, proj, "chatA", "a1")
 	write(t, filepath.Join(proj, "x"), "file\n")
 	turn(t, m, proj, "chatB", "b1")

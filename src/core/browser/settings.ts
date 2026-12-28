@@ -54,7 +54,7 @@ export class BrowserSettings implements BrowserHooks {
     }
     switch (b.status) {
       case 'listening':
-        return { text: 'Waiting for Intelli Browser Bridge (is Chrome open, the extension installed and the native host registered?)', tone: 'warn' };
+        return { text: 'Waiting for Antitox Browser Bridge (is Chrome open, the extension installed and the native host registered?)', tone: 'warn' };
       case 'busy':
         return { text: b.error || 'Another VS Code window serves the browser link', tone: 'muted' };
       case 'unsupported':
@@ -124,7 +124,7 @@ export class BrowserSettings implements BrowserHooks {
         {
           kind: 'button',
           id: 'browser.store',
-          label: '1 · Install Intelli Browser Bridge',
+          label: '1 · Install Antitox Browser Bridge',
           description:
             'Opens its page in the Chrome Web Store: press “Add to Chrome” (it works in Edge, Brave and other Chromium browsers too). Pin the Intelli icon to see its status.',
           style: connected ? 'default' : 'primary',
@@ -225,7 +225,7 @@ export class BrowserSettings implements BrowserHooks {
     switch (id) {
       case 'browser.store':
         this.d.openUrl(STORE_URL);
-        return 'Opened Intelli Browser Bridge in the Chrome Web Store: press “Add to Chrome”, then Register with Chrome (step 2)';
+        return 'Opened Antitox Browser Bridge in the Chrome Web Store: press “Add to Chrome”, then Register with Chrome (step 2)';
       case 'browser.install': {
         const dir = installExtensionFiles(this.d.extensionDir, INSTALL_DIR);
         this.d.openFolder(dir);

@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentKind } from '../../shared/model';
 import type { SettingFormField, SettingsPage, SettingsSection, SlashCommandView } from '../../shared/protocol';
-import type { KeyValueStore } from './types';
+import type { HiddenPlacement, KeyValueStore } from './types';
 import { hiddenBlock } from './text';
 import { DEFAULT_NOTIFY_PREFS, type NotifyPrefs } from './notifications';
 
@@ -12,6 +12,33 @@ export interface CustomCommand {
   description: string;
   expansion: string;
 }
+
+/**
+ * Commands that come with Intelli (the app's CustomSlashCommands built-ins): in every agent's "/" list next to the
+ * user's own; one of the user's with the same name wins.
+ */
+const BUILTIN_COMMANDS: CustomCommand[] = [
+  {
+    name: 'playground',
+    description: 'Build a live, interactive web page (HTML/CSS/JS) that runs right in the chat',
+    expansion: [
+      'Build a live, interactive web page that runs right here in the chat: $ARGUMENTS',
+      'If that is empty or unclear, first ask what it should be (a game, a visual demo, a tool, a UI mock-up …), then continue.',
+      '',
+      'How the chat runs it:',
+      '- One small page: a single ```html_app block with the whole document (CSS in <style>, JS in <script>).',
+      '- Bigger: split it into files. Name each block after its language: ```html_app:index.html first, then ```css:css/style.css, ```js:js/main.js, ```json:data/levels.json … (more pages: ```html_app:about.html). The chat serves them together as one site, so <link href="css/style.css">, <script type="module" src="js/main.js">, `import … from \'./util.js\'`, fetch(\'data/levels.json\') and links between the pages work. Only text files this way; images: inline SVG, data: URLs or https links.',
+      '- A real project on disk (many files, images, sounds), or when the user asks for files: write them into a folder of its own, then show a ```html_app block that holds only the absolute path of its .html file. Everything in that folder (images, fonts, audio) loads.',
+      '- It runs sandboxed in its own origin: localStorage, IndexedDB, canvas, WebGL, Web Audio, fetch to CORS APIs and CDN scripts (e.g. https://cdn.jsdelivr.net/npm/…) work. alert(), confirm(), prompt(), window.open() and new tabs don\'t: show messages and dialogs inside the page.',
+      '',
+      'Make it good:',
+      '- It is shown in a narrow chat panel first (about 360-500 px wide; it has a fullscreen button): responsive layout, pointer and keyboard input, tap targets ≥ 40 px, no hover-only controls.',
+      '- Polished look: a clear visual style, good spacing and typography, smooth animations (requestAnimationFrame, CSS transitions); readable on a dark and on a light chat.',
+      '- Working, complete code: no placeholders or TODOs, no missing files; every file a page references is in the same reply (each reply is its own site). Keep state in localStorage when it helps (scores, settings).',
+      '- Write the blocks in one reply, then say in a line or two what it does and how to use it. To change it later: in-chat files, send the whole app again (every file); a site on disk, edit its files and show the path block again (the card\'s reload button also picks up edits).',
+    ].join('\n'),
+  },
+];
 
 export interface ContextEntry {
   id: string;
@@ -69,13 +96,20 @@ export class HostSettings {
     return this.store.get<CustomCommand[]>('custom.commands') ?? [];
   }
 
+  /** The user's commands and the built-in ones (a user's command of the same name wins). */
+  private allCommands(): CustomCommand[] {
+    const own = this.commandsList();
+    const names = new Set(own.map((c) => c.name.toLowerCase()));
+    return [...own, ...BUILTIN_COMMANDS.filter((c) => !names.has(c.name))];
+  }
+
   private saveCommands(list: CustomCommand[]) {
     this.store.set('custom.commands', list);
   }
 
   slashItems(): SlashCommandView[] {
     // the EGM commands (when installed) come before the user's own, like the app's baseSlashItems
-    return [...(this.egm?.slashItems() ?? []), ...this.commandsList().map((c) => ({
+    return [...(this.egm?.slashItems() ?? []), ...this.allCommands().map((c) => ({
       command: `/${c.name}`,
       description: c.description || null,
       argumentHint: c.expansion.includes('$ARGUMENTS') ? 'arguments' : null,
@@ -88,7 +122,7 @@ export class HostSettings {
    * the message goes to a Jarvis chat (EGM's commands then tell Jarvis to run the reviewers as task chats).
    */
   expand(text: string, jarvis = false): string {
-    const cmds = this.commandsList();
+    const cmds = this.allCommands();
     const guide = this.pluginGuide;
     if ((!cmds.length && !guide && !this.egm) || !text.includes('/')) return text;
     let out = '';
@@ -160,7 +194,9 @@ export class HostSettings {
       '- Diagram: a ```mermaid code block is drawn as a diagram (flowchart, sequence, class, state, ER, gantt, pie, mindmap, timeline…)',
       '- Math: LaTeX in `$…$` inline or `$$…$$` as a block',
       '- Live web page / mini app: a ```html_app code block runs as an interactive page in the chat (one HTML document: CSS in <style>, ' +
-        'JS in <script>; CDN scripts, fonts and images load). For a site of several files on disk, put only the absolute path of its .html ' +
+        'JS in <script>; CDN scripts, fonts and images load). Several files in the chat: name each block (```html_app:index.html, ' +
+        '```css:style.css, ```js:js/app.js …); relative links, ES module imports and fetch of those files work. ' +
+        'For a site of several files on disk, put only the absolute path of its .html ' +
         'file in the block: its CSS, JS and images load from that folder. It runs sandboxed in its own origin: localStorage, ' +
         'sessionStorage, IndexedDB, cookies, fetch to APIs that allow CORS, canvas, WebGL, audio and forms work; alert(), confirm(), ' +
         'prompt() and window.open() / new tabs do NOT (show messages and dialogs inside the page instead); it cannot reach local files, ' +
@@ -217,6 +253,21 @@ export class HostSettings {
     this.store.set('global.context.sent', m);
   }
 
+  /** chat id → how many summary rows (compactions) it had when it last got the first-message context. */
+  private summariesMap(): Record<string, number> {
+    return this.store.get<Record<string, number>>('global.context.summaries') ?? {};
+  }
+
+  private noteSummaries(chatId: string, n: number) {
+    const m = this.summariesMap();
+    if (m[chatId] === n) return;
+    delete m[chatId];
+    m[chatId] = n;
+    const keys = Object.keys(m);
+    for (const k of keys.slice(0, Math.max(0, keys.length - MAX_REMEMBERED_CHATS))) delete m[k];
+    this.store.set('global.context.summaries', m);
+  }
+
   /** The chat's first prompt was undone (rewind): it starts over, so its next message carries the context as a first message. */
   restartContext(chatId: string) {
     if (chatId) this.markSent(chatId, RESTARTED);
@@ -224,12 +275,22 @@ export class HostSettings {
 
   /**
    * A normal chat message with the hidden context in front (GlobalContext.wrap): the first-message part on a new chat,
-   * and again when it changed since this chat got it; every-message entries always.
+   * again when it changed since this chat got it, and again after the chat was compacted (its summary replaced the
+   * message that carried it: [summaries] is the chat's number of summary rows now); every-message entries always.
    */
-  wrap(text: string, isNew: boolean, chatId?: string | null, agent?: AgentKind | null): string {
+  wrap(text: string, isNew: boolean, chatId?: string | null, agent?: AgentKind | null, placement?: HiddenPlacement, summaries?: number): string {
+    // a command that goes alone: the context waits for the chat's next message (not marked sent, so it goes along then)
+    if (placement === 'hold') return text;
     const first = this.firstMessageBody(agent);
     const fp = this.fingerprint(agent);
-    const known = chatId ? this.sentMap()[chatId] : undefined;
+    let known = chatId ? this.sentMap()[chatId] : undefined;
+    if (chatId && summaries != null && !isNew) {
+      const seen = this.summariesMap()[chatId];
+      // compacted since it got the context: sent again as if it never had it (GlobalContext.forget)
+      if (seen != null && summaries > seen && known !== RESTARTED) known = undefined;
+      // (a chat from before this count was kept starts counting now, nothing is sent again for it)
+      else if (seen == null) this.noteSummaries(chatId, summaries);
+    }
     // a chat whose first prompt was undone keeps its id (the view sends it as not new) but starts over
     const fresh = isNew || known === RESTARTED;
     const sendFirst = first != null && (fresh || known !== fp);
@@ -245,11 +306,14 @@ export class HostSettings {
             ? '[Intelli app context, updated: it replaces the earlier copy in this chat. Follow it from now on.]'
             : '[Intelli app context: from the app the user chats through. Follow it from now on in this chat.]';
       note += '\n\n' + first;
-      if (chatId) this.markSent(chatId, fp);
+      if (chatId) {
+        this.markSent(chatId, fp);
+        this.noteSummaries(chatId, isNew ? 0 : (summaries ?? 0));
+      }
     }
     if (every) note += (note ? '\n\n' : '') + every;
     // a message that starts with a /command must still start with it (the CLI only runs a leading /command)
-    if (text.trimStart().startsWith('/')) return `${text}\n\n${hiddenBlock(note)}`;
+    if (placement === 'after' || (placement == null && text.trimStart().startsWith('/'))) return `${text}\n\n${hiddenBlock(note)}`;
     return hiddenBlock(note) + text;
   }
 

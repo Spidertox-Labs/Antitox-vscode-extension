@@ -1,11 +1,26 @@
 {
-  "version_code": 126,
-  "version_name": "1.1.6",
-  "min_supported_version_code": 1,
+  "version_code": 162,
+  "version_name": "2.0.17",
+  "min_supported_version_code": 2,
   "changelog": [
-    "Fixed file upload: files from your phone are now streamed to the agent's machine with progress (big files no longer have to fit in memory), big photos are shrunk first, and the new \"From Files\" option attaches any file of any size without copying it",
-    "Added Antigravity cloud agents: run Antigravity chats on a Google cloud machine with your GitHub repos, and preview the apps they serve (off by default, enable it in Settings → Antigravity → Cloud agents) (and wont work with free pro account may be)",
-    "Added an error log for Antigravity voice calls: when a call fails, tap Details to see the full error and what the Antigravity server logged, then copy it or send a screenshot"
+    "ACP Fix: ACP agents now start with a single protocol v1 handshake. The bridge previously tried draft protocol v2 first, which most ACP agents do not speak, so agents failed to start. Note: Codex and Claude Code still need their CLIs installed in the terminal, and Antigravity needs its Google login completed.",
+    "Crash Fix: fixed the real cause of the startup crash in v2.0.13-v2.0.15. The chat screen's content captured so many values that its generated method exceeded Android's 255-register limit and the app was rejected on launch. Those values are now declared inside the screen instead. If the app crashes when you open it, update to this version (2.0.16).",
+    "DeepSeek Harness (DSH) & Custom Providers: added DeepSeek Harness as a built-in agent, custom OpenAI/Anthropic endpoints for Codex and OpenCode with replay-masked API keys, and CLI uninstall that keeps chats, settings, and logins",
+    "AI Teams, Virtual Screen & Pets: added Teams (members, templates, 1:1 DMs, group chats, tasks, and routines), Android Virtual Screen via ADB/Shizuku/root, and Picture Pets with floating badge and Pet Store support",
+    "Universal Message Queue & Chat UX: added persistent pause/edit/reorder message queue across all 7 agents (including Local and ACP), Chat Read Aloud with sentence/word highlight, expandable composer, step grouping, agent logos, actionable notifications, and unified onboarding wizard",
+    "Long-Chat Memory & Performance: added windowed pagination (FeedWindow, ChatTails, PagedTurns), shortened tool output previews expanded on tap, background image thumbnail loading, and incremental memory sync",
+    "Browser Automation & Deep Settings Search: added file/camera uploads, Playwright/Puppeteer DevTools endpoint (CDP), resource blocking, terminal custom fonts, Developer Options, and compile-time settings search with scroll-and-highlight",
+    "Security, Stability & 16 KB Support: upgraded Go bridge to 1.26.12 with git/archive hardening and procgroup cleanup, added 16 KB-aligned Termux terminal JNI (NDK 27.1.12297006), netcap 1.1.1, ASCII HTTP reason and foreground-service crash guards, and automatic chroot DNS refresh"
   ],
-  "is_critical": false
+  "is_critical": false,
+  "beta": {
+    "version_code": 168,
+    "version_name": "2.0.18-beta.6",
+    "changelog": [
+      "Connect to PC & Toggle Fix: fixed dead touch switches and checkboxes in Connect to PC (so you can now turn on Connect to PC and open Add a PC pairing), Server Profiles, and WebView Extensions plugins.",
+      "Edith Voice Assistant Rename: renamed Jarvis to Edith across the app, MCP server (edith_mcp), /edith endpoint, settings, wake phrase (hey edith), and docs, keeping the original Edith orb and icons.",
+      "App Name Choice (PostHog-Controlled): added an optional, idle-only Intelli AI vs AntiTox Code choice dialog gated by PostHog feature flag rebrand_name_poll (anonymous brand_name_vote), plus Settings → About → App name preference.",
+      "UI Polish & AntiTox Code Links: aligned ACP, Support, Agent Skills, and AboutHelp screens with the UI guide, added SpiderTox Labs website link, updated repo links to spidertox/AntiTox-Code, and fixed a flaky checkpoint cleanup test race."
+    ]
+  }
 }

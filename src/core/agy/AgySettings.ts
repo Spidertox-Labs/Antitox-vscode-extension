@@ -14,6 +14,7 @@ import { AgyAccountNotSaved } from './accounts';
 import { uriToPath } from '../paths';
 import { AgentSkillsClient, AgentSkillsPanel, setupWithAiItem } from '../skills';
 import { decodeAs, encodeAs, lengthDelimited, patchMessage, rawFields } from './proto';
+import { HUB_TRANSPORT_KEY, savedHubTransport } from './hubTransport';
 import {
   MCP_EDIT,
   MCP_LIST,
@@ -155,6 +156,10 @@ export class AgySettings implements AgentSettingsProvider {
   private skillScope: 'GLOBAL' | 'WORKSPACE' | 'ALL' = 'GLOBAL';
   private skills: any[] | null = null;
   private plugins: any[] | null = null;
+  /** agy's own plugin switches (name → on), read by the bridge; a plugin missing here is on. */
+  private pluginStates: Record<string, boolean> = {};
+  /** Plugins being turned off or on. */
+  private pluginBusy = new Set<string>();
   private store: any[] | null = null;
   private projects: ProjectRow[] | null = null;
   private cli: any = null;
@@ -273,9 +278,30 @@ export class AgySettings implements AgentSettingsProvider {
     if (!this.auth && this.b.status().state === 'online' && Date.now() - this.authTriedAt > 15_000) void this.refreshAuth();
   }
 
-  /** The hub's command auto-run setting, read once the hub is online (prompts carry it, as the app's saved policy). */
+  /**
+   * The hub's command auto-run setting, read once the hub is online (prompts carry it, as the app's saved policy), and
+   * its projects (the chat's preset chip says when a project keeps its own preset).
+   */
   async syncUserSettings() {
-    await this.loadUser().catch((e) => this.b.log(`[agy] user settings: ${this.err(e)}`));
+    await Promise.all([this.loadUser().catch((e) => this.b.log(`[agy] user settings: ${this.err(e)}`)), this.loadProjects()]);
+    this.b.notifyControls();
+  }
+
+  /** The chat strip's preset chip: 'default' | 'machine' | 'turbo' | 'custom'; null until the hub's settings are read. */
+  chipPreset(): string | null {
+    if (!this.rawUserConfig || !this.user) return null;
+    return this.presetOf(this.user.auto_execution_policy, this.user.allow_agent_access_non_workspace_files === true);
+  }
+
+  /** A preset picked on the chat's chip (the hub's own setting, as Settings → Commands & Permissions writes it). */
+  async setChipPreset(value: string) {
+    const p = PRESETS.find((x) => x.value === value);
+    if (p) await this.writeUser({ auto_execution_policy: p.auto, allow_agent_access_non_workspace_files: p.files });
+  }
+
+  /** Some project keeps its own preset (it wins over the global one for its chats). */
+  projectsWithOwnPreset(): boolean {
+    return (this.projects ?? []).some((p) => p.auto || p.files);
   }
 
   private async loadAuth() {
@@ -327,6 +353,7 @@ export class AgySettings implements AgentSettingsProvider {
         .then(() => {
           if (JSON.stringify([this.cliInstalled(), this.cliVersion()]) === before) return;
           this.b.notifyStatus();
+          this.b.notifyControls();
           this.changed();
         })
         .finally(() => {
@@ -442,6 +469,7 @@ export class AgySettings implements AgentSettingsProvider {
       case 'agy.permissions':
         // always the hub's current values (also confirms a write took effect)
         await Promise.all([this.loadUser(), this.loadProjects()]);
+        this.b.notifyControls();
         return this.permissionsPage();
       case 'agy.mcp':
         await this.loadMcp();
@@ -516,11 +544,13 @@ export class AgySettings implements AgentSettingsProvider {
     this.user = { ...(this.user ?? {}), ...patch };
     if (typeof patch.auto_execution_policy === 'string') this.b.store.set('agy.autoExecPolicy', patch.auto_execution_policy);
     this.changed();
+    this.b.notifyControls();
     try {
       await this.hubRaw('JetboxWriteState', request);
     } catch (e) {
       await this.loadUser();
       this.changed();
+      this.b.notifyControls();
       throw e;
     }
   }
@@ -1022,11 +1052,13 @@ export class AgySettings implements AgentSettingsProvider {
 
   private async loadSkills() {
     const ws = this.skillScope === 'GLOBAL' ? null : this.b.workspaceHint();
-    const [sk, pl, st] = await Promise.all([
+    const [sk, pl, st, states] = await Promise.all([
       this.hub('GetAllSkills', { workspace_uris: ws ? [ws] : [] }).catch(() => ({ skills: [] })),
       this.hub('GetAllPlugins', {}).catch(() => ({ plugins: [] })),
       this.hub('GetBuildWithGooglePlugins', {}).catch(() => ({ plugins: [] })),
+      this.skillsClient.agyPluginStates().catch(() => null),
     ]);
+    if (states) this.pluginStates = states;
     const isWorkspace = (s: any) => s.discovery_category === 'DISCOVERY_CATEGORY_WORKSPACE' || !!s.scope?.local_scope || !!s.scope?.project_scope;
     const all: any[] = sk.skills ?? [];
     this.skills = this.skillScope === 'GLOBAL' ? all.filter((s) => !isWorkspace(s)) : this.skillScope === 'WORKSPACE' ? all.filter(isWorkspace) : all;
@@ -1094,8 +1126,10 @@ export class AgySettings implements AgentSettingsProvider {
                   id: p.name,
                   title: p.display_name || p.name,
                   subtitle: [firstLine(p.description), bundled.length ? `Skills: ${bundled.join(' ')}` : null].filter(Boolean).join(' — ') || null,
-                  status: p.version ? `v${p.version}` : p.is_builtin ? 'Built-in' : p.is_global ? 'Global' : null,
+                  status: this.pluginBusy.has(p.name) ? 'Working…' : p.version ? `v${p.version}` : p.is_builtin ? 'Built-in' : p.is_global ? 'Global' : null,
                   statusTone: (p.disabled || p.force_disabled ? 'warn' : 'muted') as 'warn' | 'muted',
+                  // agy's own switch (`agy plugin enable|disable`): off = agy loads it in no chat
+                  toggle: this.pluginBusy.has(p.name) || p.force_disabled ? null : (this.pluginStates[p.name] ?? !p.disabled),
                   actions: [
                     ...(p.homepage ? [{ id: 'homepage', label: 'Homepage' }] : []),
                     ...(p.repository ? [{ id: 'repository', label: 'Repository' }] : []),
@@ -1259,10 +1293,43 @@ export class AgySettings implements AgentSettingsProvider {
       { id: 'cli', title: '', agent: 'AGY', items: this.cliItems() },
       { id: 'account', title: '', agent: 'AGY', items: this.accountItems() },
       this.accountsSection(),
+      this.connectionSection(),
     ];
     const usage = this.usageItems();
     if (usage) sections.push({ id: 'usage', title: '', agent: 'AGY', description: 'What is left of each limit, and when it resets', items: usage });
     return { id: 'agy.cli', title: 'Account & CLI', sections };
+  }
+
+  // --- WebSocket connection (the app's AgyHubConnectionCard, ui/agents/AgyHubConnectionCard.kt): off = gRPC (the
+  // default), on = the hub's WebSocket. Nothing switches by itself: if a future agy drops gRPC, the user turns this on.
+  // The switch saves the choice; it applies when the connection starts again (Reconnect here, or the next window).
+
+  private connectionSection(): SettingsSection {
+    const saved = savedHubTransport(this.b.store);
+    const inUse = this.b.hubTransportInUse();
+    const items: SettingItem[] = [
+      {
+        kind: 'toggle',
+        id: 'agy.hubTransport',
+        label: 'WebSocket connection',
+        description:
+          "Intelli talks to the Antigravity hub over gRPC. Google's own Antigravity app already uses a WebSocket instead, and a future agy version may remove gRPC, so this connection would stop working. If Antigravity stops connecting after an agy update, turn this on. Otherwise leave it off (or turn it on to try it early).",
+        value: saved === 'websocket',
+      },
+    ];
+    if (saved !== inUse)
+      items.push({
+        kind: 'button',
+        id: 'agy.hubTransport.apply',
+        label: 'Reconnect Antigravity',
+        description: `Still on ${inUse === 'websocket' ? 'the WebSocket' : 'gRPC'}: the change applies when Antigravity reconnects (now, or when VS Code starts again)`,
+        style: 'primary',
+        confirm:
+          saved === 'websocket'
+            ? 'Use the WebSocket connection? This connection is still new and may not work as expected. It also uses more memory: the hub sends its answers as text instead of compact binary data, so a long chat can be about twice as big. Antigravity reconnects to switch (running replies go on); you can turn it off here any time.'
+            : 'Go back to the usual connection (gRPC)? Antigravity reconnects to switch (running replies go on).',
+      });
+    return { id: 'connection', title: '', agent: 'AGY', items };
   }
 
   // --- Saved accounts (the app's AgyAccountsCard, ui/agents/AgyAccountsUi.kt): saved Antigravity logins and switching
@@ -1435,6 +1502,12 @@ export class AgySettings implements AgentSettingsProvider {
   // ------------------------------------------------------------------ edits
 
   async change(page: string, id: string, value: unknown, rowId?: string): Promise<void> {
+    if (page === 'agy.cli' && id === 'agy.hubTransport') {
+      // saved only: the connection switches when it starts again (the Reconnect button that shows now)
+      this.b.store.set(HUB_TRANSPORT_KEY, value === true ? 'websocket' : 'http2');
+      this.changed();
+      return;
+    }
     if (page === 'agy.permissions') {
       switch (id) {
         case 'preset': {
@@ -1461,7 +1534,20 @@ export class AgySettings implements AgentSettingsProvider {
       }
     }
     if (page === 'agy.skills.github') {
-      this.githubSkills.change(id, value);
+      await this.githubSkills.change(id, value, rowId);
+      return;
+    }
+    if (page === 'agy.skills' && id === 'plugins' && rowId) {
+      const on = value === true;
+      if (this.pluginBusy.has(rowId)) throw new Error(`${rowId} is busy`);
+      this.pluginBusy.add(rowId);
+      this.changed();
+      try {
+        await this.skillsClient.setAgyPluginEnabled(rowId, on);
+      } finally {
+        this.pluginBusy.delete(rowId);
+        await this.afterPluginChange();
+      }
       return;
     }
     if (page === 'agy.skills' && id === 'scope') {
@@ -1494,6 +1580,11 @@ export class AgySettings implements AgentSettingsProvider {
   async action(page: string, id: string, rowId?: string, actionId?: string, values?: Record<string, string>): Promise<string | void> {
     if (page === 'agy' || page === 'agy.cli') {
       if (id.startsWith('agy.accounts')) return this.accountsAction(id, rowId, actionId, values);
+      if (id === 'agy.hubTransport.apply') {
+        const mode = this.b.reconnectHub();
+        this.changed();
+        return mode === 'websocket' ? 'Antigravity reconnects over the WebSocket' : 'Antigravity reconnects over gRPC';
+      }
       if (id === 'agy.signin') return this.signIn();
       if (id === 'agy.signin.cancel') {
         this.stopSignIn();
@@ -1700,6 +1791,11 @@ export class AgySettings implements AgentSettingsProvider {
 
   // ------------------------------------------------------------------ sign-in
 
+  /** The Google sign-in under way, for the chat (null when none). */
+  signInProgress(): { url: string | null } | null {
+    return this.signingIn ? { url: this.signingIn.url || null } : null;
+  }
+
   private stopSignIn() {
     if (this.loginPoll) clearInterval(this.loginPoll);
     this.loginPoll = null;
@@ -1757,6 +1853,7 @@ export class AgySettings implements AgentSettingsProvider {
             this.signingIn.url = r.loginUrl;
             this.b.openUrl(r.loginUrl);
             this.changed();
+            this.b.notifyStatus();
           }
         }
         const st = await this.hub('GetAuthStatus', {});
