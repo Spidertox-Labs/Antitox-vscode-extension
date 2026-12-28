@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="408" viewBox="0 0 920 408" role="img" aria-label="Antitox Code for VS Code downloads by release, 183 total downloads, 127 VSIX, 35 web bundles">
+<defs>
+  <clipPath id="cardClip"><rect width="920" height="408" rx="18"/></clipPath>
+  <linearGradient id="accentTop" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#38BDF8"/><stop offset="48%" stop-color="#7C3AED"/><stop offset="100%" stop-color="#B6FF3B"/></linearGradient>
+  <radialGradient id="glowViolet" cx="82%" cy="10%" r="48%"><stop offset="0%" stop-color="#7C3AED" stop-opacity="0.28"/><stop offset="100%" stop-color="#0A0810" stop-opacity="0"/></radialGradient>
+  <radialGradient id="glowCyan" cx="14%" cy="94%" r="44%"><stop offset="0%" stop-color="#38BDF8" stop-opacity="0.11"/><stop offset="100%" stop-color="#0A0810" stop-opacity="0"/></radialGradient>
+  <linearGradient id="barVsix" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#8B5CF6"/><stop offset="55%" stop-color="#5B21B6"/><stop offset="100%" stop-color="#2E1065" stop-opacity="0.90"/></linearGradient>
+  <linearGradient id="barPeak" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#B6FF3B"/><stop offset="42%" stop-color="#22C55E"/><stop offset="100%" stop-color="#4C1D95"/></linearGradient>
+  <linearGradient id="barWeb" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="100%" stop-color="#0284C7" stop-opacity="0.92"/></linearGradient>
+  <linearGradient id="areaFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#38BDF8" stop-opacity="0.14"/><stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/></linearGradient>
+  <pattern id="webHatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="8" stroke="#E0F2FE" stroke-width="1.4" stroke-opacity="0.22"/></pattern>
+  <pattern id="dotGrid" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="0.9" fill="#9A94B8" fill-opacity="0.13"/></pattern>
+  <filter id="peakGlow" x="-40%" y="-25%" width="180%" height="150%"><feGaussianBlur stdDeviation="8"/></filter>
+</defs>
+<style>text{font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif}.eyebrow{font-size:9.5px;font-weight:700;letter-spacing:1.4px;fill:#9A94B8}.hero{font-size:35px;font-weight:800;fill:#F5F3FF;letter-spacing:-0.8px}.heroSub{font-size:13.5px;font-weight:500;fill:#9A94B8;letter-spacing:0}.sub{font-size:11px;fill:#827BA3}.kpiLbl{font-size:8.5px;font-weight:700;letter-spacing:1.1px;fill:#8C85AA}.kpiVal{font-size:15.5px;font-weight:800}.tick{font-size:9.5px;fill:#6E678C}.val{font-size:10.5px;font-weight:700;fill:#EDE9FE}.valPeak{font-size:11.5px;font-weight:800;fill:#B6FF3B}.valLatest{font-size:10.5px;font-weight:700;fill:#7DD3FC}.ver{font-size:9.8px;font-weight:700;fill:#C4B5FD}.verPeak{font-size:9.8px;font-weight:800;fill:#B6FF3B}.verLatest{font-size:9.8px;font-weight:700;fill:#7DD3FC}.sha{font-size:8.8px;font-weight:500;fill:#7C749E}.badgeTxt{font-size:7.6px;font-weight:800;letter-spacing:0.6px}.leg{font-size:10px;fill:#9A94B8}.foot{font-size:9.8px;fill:#6E678C}</style>
+<g clip-path="url(#cardClip)">
+  <rect width="920" height="408" fill="#0A0810"/>
+  <rect width="920" height="408" fill="url(#glowViolet)"/>
+  <rect width="920" height="408" fill="url(#glowCyan)"/>
+  <rect x="109.0" y="134" width="730.0" height="174" fill="url(#dotGrid)"/>
+  <rect width="920" height="3" fill="url(#accentTop)"/>
+</g>
+<rect x="0.75" y="0.75" width="918.5" height="406.5" rx="17.25" fill="none" stroke="#2D224E" stroke-width="1.2"/>
+<circle cx="31" cy="27" r="3.4" fill="#38BDF8"/>
+<text x="41" y="30" class="eyebrow">ANTITOX CODE FOR VS CODE · RELEASE TELEMETRY</text>
+<text x="27" y="69" class="hero">183<tspan class="heroSub" dx="10">total downloads</tspan></text>
+<text x="28" y="88" class="sub">VSIX &amp; standalone web bundle downloads across 9 releases</text>
+<rect x="472" y="26" width="124" height="56" rx="11" fill="#141024" fill-opacity="0.9" stroke="#2F2452" stroke-width="1"/>
+<text x="486" y="46" class="kpiLbl">VSIX PACKAGES</text>
+<text x="486" y="68" class="kpiVal" fill="#F5F3FF">127</text>
+<rect x="606" y="26" width="124" height="56" rx="11" fill="#121629" fill-opacity="0.92" stroke="#2C426B" stroke-width="1"/>
+<text x="620" y="46" class="kpiLbl" fill="#7FB4D9">WEB BUNDLES</text>
+<text x="620" y="68" class="kpiVal" fill="#7DD3FC">35</text>
+<rect x="740" y="26" width="152" height="56" rx="11" fill="#141820" fill-opacity="0.92" stroke="#3F5A2B" stroke-width="1"/>
+<text x="754" y="46" class="kpiLbl" fill="#A3C76B">PEAK RELEASE</text>
+<text x="754" y="68" class="kpiVal" fill="#B6FF3B">0f5e438 · 30</text>
+<line x1="28" y1="100" x2="892" y2="100" stroke="#1E1734" stroke-width="1"/>
+<line x1="109.0" y1="308.0" x2="839.0" y2="308.0" stroke="#3B2E63" stroke-width="1.2"/>
+<text x="102.0" y="311.5" text-anchor="end" class="tick">0</text>
+<line x1="109.0" y1="264.5" x2="839.0" y2="264.5" stroke="#241B3E" stroke-width="1" stroke-dasharray="4 5"/>
+<text x="102.0" y="268.0" text-anchor="end" class="tick">10</text>
+<line x1="109.0" y1="221.0" x2="839.0" y2="221.0" stroke="#241B3E" stroke-width="1" stroke-dasharray="4 5"/>
+<text x="102.0" y="224.5" text-anchor="end" class="tick">20</text>
+<line x1="109.0" y1="177.5" x2="839.0" y2="177.5" stroke="#241B3E" stroke-width="1" stroke-dasharray="4 5"/>
+<text x="102.0" y="181.0" text-anchor="end" class="tick">30</text>
+<line x1="109.0" y1="134.0" x2="839.0" y2="134.0" stroke="#241B3E" stroke-width="1" stroke-dasharray="4 5"/>
+<text x="102.0" y="137.5" text-anchor="end" class="tick">40</text>
+<path d="M146.0,308.0 L146.0,177.5 C187.0,177.5 187.0,229.7 228.0,229.7 C269.0,229.7 269.0,229.7 310.0,229.7 C351.0,229.7 351.0,229.7 392.0,229.7 C433.0,229.7 433.0,212.3 474.0,212.3 C515.0,212.3 515.0,212.3 556.0,212.3 C597.0,212.3 597.0,255.8 638.0,255.8 C679.0,255.8 679.0,260.1 720.0,260.1 C761.0,260.1 761.0,260.1 802.0,260.1 L802.0,308.0 Z" fill="url(#areaFill)"/>
+<rect x="115.0" y="181.5" width="62" height="126.5" rx="8" fill="#B6FF3B" opacity="0.20" filter="url(#peakGlow)"/>
+<path d="M117.0,308.0 L117.0,183.5 Q117.0,177.5 123.0,177.5 L169.0,177.5 Q175.0,177.5 175.0,183.5 L175.0,308.0 Z" fill="url(#barPeak)"/>
+<rect x="123.0" y="177.5" width="46" height="2.8" rx="1.4" fill="#E9FFB3" opacity="0.95"/>
+<text x="146.0" y="170.5" text-anchor="middle" class="valPeak">30</text>
+<rect x="123.0" y="141.5" width="46" height="14" rx="7" fill="#1C2912" stroke="#B6FF3B" stroke-opacity="0.7" stroke-width="0.9"/>
+<text x="146.0" y="151.2" text-anchor="middle" class="badgeTxt" fill="#B6FF3B">★ PEAK</text>
+<text x="146.0" y="325" text-anchor="middle" class="verPeak">v0.2.1</text>
+<text x="146.0" y="337" text-anchor="middle" class="sha">0f5e438</text>
+<path d="M199.0,308.0 L199.0,235.7 Q199.0,229.7 205.0,229.7 L251.0,229.7 Q257.0,229.7 257.0,235.7 L257.0,308.0 Z" fill="url(#barVsix)"/>
+<rect x="205.0" y="229.7" width="46" height="2.8" rx="1.4" fill="#B6FF3B" opacity="0.95"/>
+<text x="228.0" y="222.7" text-anchor="middle" class="val">18</text>
+<text x="228.0" y="325" text-anchor="middle" class="ver">v0.2.1</text>
+<text x="228.0" y="337" text-anchor="middle" class="sha">ccf741b</text>
+<path d="M281.0,308.0 L281.0,235.7 Q281.0,229.7 287.0,229.7 L333.0,229.7 Q339.0,229.7 339.0,235.7 L339.0,308.0 Z" fill="url(#barVsix)"/>
+<rect x="287.0" y="229.7" width="46" height="2.8" rx="1.4" fill="#B6FF3B" opacity="0.95"/>
+<text x="310.0" y="222.7" text-anchor="middle" class="val">18</text>
+<text x="310.0" y="325" text-anchor="middle" class="ver">v0.2.1</text>
+<text x="310.0" y="337" text-anchor="middle" class="sha">5573cca</text>
+<path d="M363.0,308.0 L363.0,235.7 Q363.0,229.7 369.0,229.7 L415.0,229.7 Q421.0,229.7 421.0,235.7 L421.0,308.0 Z" fill="url(#barVsix)"/>
+<rect x="369.0" y="229.7" width="46" height="2.8" rx="1.4" fill="#B6FF3B" opacity="0.95"/>
+<text x="392.0" y="222.7" text-anchor="middle" class="val">18</text>
+<text x="392.0" y="325" text-anchor="middle" class="ver">v0.2.1</text>
+<text x="392.0" y="337" text-anchor="middle" class="sha">9d538a6</text>
+<rect x="445.0" y="255.8" width="58" height="52.2" fill="url(#barVsix)"/>
+<path d="M445.0,255.8 L445.0,218.3 Q445.0,212.3 451.0,212.3 L497.0,212.3 Q503.0,212.3 503.0,218.3 L503.0,255.8 Z" fill="url(#barWeb)"/>
+<path d="M445.0,255.8 L445.0,218.3 Q445.0,212.3 451.0,212.3 L497.0,212.3 Q503.0,212.3 503.0,218.3 L503.0,255.8 Z" fill="url(#webHatch)"/>
+<line x1="446.0" y1="255.8" x2="502.0" y2="255.8" stroke="#0A0810" stroke-width="1.4"/>
+<line x1="451.0" y1="213.8" x2="497.0" y2="213.8" stroke="#BAE6FD" stroke-width="2" stroke-linecap="round"/>
+<text x="474.0" y="205.3" text-anchor="middle" class="val">22</text>
+<text x="474.0" y="325" text-anchor="middle" class="ver">v0.4.0</text>
+<text x="474.0" y="337" text-anchor="middle" class="sha">a1f8e93</text>
+<rect x="527.0" y="255.8" width="58" height="52.2" fill="url(#barVsix)"/>
+<path d="M527.0,255.8 L527.0,218.3 Q527.0,212.3 533.0,212.3 L579.0,212.3 Q585.0,212.3 585.0,218.3 L585.0,255.8 Z" fill="url(#barWeb)"/>
+<path d="M527.0,255.8 L527.0,218.3 Q527.0,212.3 533.0,212.3 L579.0,212.3 Q585.0,212.3 585.0,218.3 L585.0,255.8 Z" fill="url(#webHatch)"/>
+<line x1="528.0" y1="255.8" x2="584.0" y2="255.8" stroke="#0A0810" stroke-width="1.4"/>
+<line x1="533.0" y1="213.8" x2="579.0" y2="213.8" stroke="#BAE6FD" stroke-width="2" stroke-linecap="round"/>
+<text x="556.0" y="205.3" text-anchor="middle" class="val">22</text>
+<text x="556.0" y="325" text-anchor="middle" class="ver">v0.4.0</text>
+<text x="556.0" y="337" text-anchor="middle" class="sha">08a80ba</text>
+<rect x="609.0" y="277.6" width="58" height="30.5" fill="url(#barVsix)"/>
+<path d="M609.0,277.6 L609.0,261.8 Q609.0,255.8 615.0,255.8 L661.0,255.8 Q667.0,255.8 667.0,261.8 L667.0,277.6 Z" fill="url(#barWeb)"/>
+<path d="M609.0,277.6 L609.0,261.8 Q609.0,255.8 615.0,255.8 L661.0,255.8 Q667.0,255.8 667.0,261.8 L667.0,277.6 Z" fill="url(#webHatch)"/>
+<line x1="610.0" y1="277.6" x2="666.0" y2="277.6" stroke="#0A0810" stroke-width="1.4"/>
+<line x1="615.0" y1="257.3" x2="661.0" y2="257.3" stroke="#BAE6FD" stroke-width="2" stroke-linecap="round"/>
+<text x="638.0" y="248.8" text-anchor="middle" class="val">12</text>
+<text x="638.0" y="325" text-anchor="middle" class="ver">v0.4.0</text>
+<text x="638.0" y="337" text-anchor="middle" class="sha">6343806</text>
+<rect x="691.0" y="281.9" width="58" height="26.1" fill="url(#barVsix)"/>
+<path d="M691.0,281.9 L691.0,266.1 Q691.0,260.1 697.0,260.1 L743.0,260.1 Q749.0,260.1 749.0,266.1 L749.0,281.9 Z" fill="url(#barWeb)"/>
+<path d="M691.0,281.9 L691.0,266.1 Q691.0,260.1 697.0,260.1 L743.0,260.1 Q749.0,260.1 749.0,266.1 L749.0,281.9 Z" fill="url(#webHatch)"/>
+<line x1="692.0" y1="281.9" x2="748.0" y2="281.9" stroke="#0A0810" stroke-width="1.4"/>
+<line x1="697.0" y1="261.6" x2="743.0" y2="261.6" stroke="#BAE6FD" stroke-width="2" stroke-linecap="round"/>
+<text x="720.0" y="253.1" text-anchor="middle" class="val">11</text>
+<text x="720.0" y="325" text-anchor="middle" class="ver">v0.4.0</text>
+<text x="720.0" y="337" text-anchor="middle" class="sha">7ea6712</text>
+<rect x="773.0" y="281.9" width="58" height="26.1" fill="url(#barVsix)"/>
+<path d="M773.0,281.9 L773.0,266.1 Q773.0,260.1 779.0,260.1 L825.0,260.1 Q831.0,260.1 831.0,266.1 L831.0,281.9 Z" fill="url(#barWeb)"/>
+<path d="M773.0,281.9 L773.0,266.1 Q773.0,260.1 779.0,260.1 L825.0,260.1 Q831.0,260.1 831.0,266.1 L831.0,281.9 Z" fill="url(#webHatch)"/>
+<line x1="774.0" y1="281.9" x2="830.0" y2="281.9" stroke="#0A0810" stroke-width="1.4"/>
+<line x1="779.0" y1="261.6" x2="825.0" y2="261.6" stroke="#BAE6FD" stroke-width="2" stroke-linecap="round"/>
+<text x="802.0" y="253.1" text-anchor="middle" class="valLatest">11</text>
+<text x="802.0" y="325" text-anchor="middle" class="verLatest">v0.4.0</text>
+<text x="802.0" y="337" text-anchor="middle" class="sha">b31046c</text>
+<rect x="781.0" y="342" width="42" height="12" rx="6" fill="#0F2537" stroke="#38BDF8" stroke-opacity="0.65" stroke-width="0.8"/>
+<text x="802.0" y="350.8" text-anchor="middle" class="badgeTxt" fill="#7DD3FC">LATEST</text>
+<path d="M146.0,177.5 C187.0,177.5 187.0,229.7 228.0,229.7 C269.0,229.7 269.0,229.7 310.0,229.7 C351.0,229.7 351.0,229.7 392.0,229.7 C433.0,229.7 433.0,212.3 474.0,212.3 C515.0,212.3 515.0,212.3 556.0,212.3 C597.0,212.3 597.0,255.8 638.0,255.8 C679.0,255.8 679.0,260.1 720.0,260.1 C761.0,260.1 761.0,260.1 802.0,260.1" fill="none" stroke="#B6FF3B" stroke-width="1.5" stroke-opacity="0.34" stroke-linecap="round"/>
+<circle cx="146.0" cy="177.5" r="2.2" fill="#0A0810" stroke="#B6FF3B" stroke-opacity="0.7" stroke-width="1.2"/>
+<circle cx="228.0" cy="229.7" r="2.2" fill="#0A0810" stroke="#B6FF3B" stroke-opacity="0.7" stroke-width="1.2"/>
+<circle cx="310.0" cy="229.7" r="2.2" fill="#0A0810" stroke="#B6FF3B" stroke-opacity="0.7" stroke-width="1.2"/>
+<circle cx="392.0" cy="229.7" r="2.2" fill="#0A0810" stroke="#B6FF3B" stroke-opacity="0.7" stroke-width="1.2"/>
+<circle cx="474.0" cy="212.3" r="2.2" fill="#0A0810" stroke="#B6FF3B" stroke-opacity="0.7" stroke-width="1.2"/>
+<circle cx="556.0" cy="212.3" r="2.2" fill="#0A0810" stroke="#B6FF3B" stroke-opacity="0.7" stroke-width="1.2"/>
+<circle cx="638.0" cy="255.8" r="2.2" fill="#0A0810" stroke="#B6FF3B" stroke-opacity="0.7" stroke-width="1.2"/>
+<circle cx="720.0" cy="260.1" r="2.2" fill="#0A0810" stroke="#B6FF3B" stroke-opacity="0.7" stroke-width="1.2"/>
+<circle cx="802.0" cy="260.1" r="2.2" fill="#0A0810" stroke="#B6FF3B" stroke-opacity="0.7" stroke-width="1.2"/>
+<line x1="28" y1="366" x2="892" y2="366" stroke="#1E1734" stroke-width="1"/>
+<rect x="28" y="381" width="10" height="10" rx="3" fill="#7C3AED"/>
+<text x="43" y="389.5" class="leg">VSIX extension</text>
+<rect x="132" y="381" width="10" height="10" rx="3" fill="#38BDF8"/>
+<text x="147" y="389.5" class="leg">Web bundle</text>
+<rect x="224" y="381" width="10" height="10" rx="3" fill="#B6FF3B"/>
+<text x="239" y="389.5" class="leg">Peak release</text>
+<line x1="322" y1="386" x2="340" y2="386" stroke="#B6FF3B" stroke-width="2" stroke-opacity="0.65" stroke-linecap="round"/>
+<circle cx="331" cy="386" r="2.2" fill="#0A0810" stroke="#B6FF3B" stroke-width="1.2"/>
+<text x="346" y="389.5" class="leg">Trend</text>
+<text x="892" y="389.5" text-anchor="end" class="foot">Updated 2026-12-28 UTC · SpiderTox Labs · GitHub Releases API</text>
+</svg>

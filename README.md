@@ -30,6 +30,19 @@
 
 ---
 
+## Downloads
+
+<div align="center">
+
+<p><strong><!-- downloads-total -->183<!-- /downloads-total --> total downloads · VSIX &amp; Standalone Web</strong><br>
+<sub>All builds include the embedded Go bridge · Zero telemetry · Licensed under GPL-3.0</sub></p>
+
+![Antitox Code for VS Code downloads by release](docs/readme/downloads.svg)
+
+</div>
+
+---
+
 ## Install
 
 ### In VS Code

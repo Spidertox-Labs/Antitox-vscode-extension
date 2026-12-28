@@ -8,6 +8,8 @@ on:
       - 'README.md'
       - 'ARCHITECTURE.md'
       - 'BUILDING.md'
+      - 'docs/**'
+      - 'scripts/update_download_graph.py'
   workflow_dispatch:
 
 permissions:
