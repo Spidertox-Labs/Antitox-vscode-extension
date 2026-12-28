@@ -215,7 +215,7 @@ export function Drawer(props: { open: boolean; onClose: () => void; onNotes?: ()
       <aside class="drawer" classList={{ open: props.open }} aria-hidden={!props.open}>
         <div class="drawer-inner">
           <div class="drawer-header">
-            <span class="wordmark">Intelli</span>
+            <span class="wordmark">AntiTox Code</span>
             <HeaderIcon
               icon="search"
               title="Search"
@@ -242,7 +242,7 @@ export function Drawer(props: { open: boolean; onClose: () => void; onNotes?: ()
             {/* ■ stops the bridge, its agents and the hub (the host asks first; they stay off in every window); ▶ starts them */}
             <HeaderIcon
               icon={stopped() ? 'play' : 'stop'}
-              title={stopped() ? 'Start Intelli (bridge and agents)' : 'Stop Intelli (bridge, agents and hub)'}
+              title={stopped() ? 'Start AntiTox Code (bridge and agents)' : 'Stop AntiTox Code (bridge, agents and hub)'}
               active={stopped()}
               onClick={() => send(stopped() ? { type: 'retryConnections' } : { type: 'powerOff' })}
             />

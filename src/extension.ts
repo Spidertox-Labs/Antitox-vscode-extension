@@ -74,7 +74,7 @@ function webviewHtml(webview: vscode.Webview, extUri: vscode.Uri): string {
     html = html.replace(/<script\b/g, `<script nonce="${nonce}"`);
     return html;
   } catch {
-    return `<!doctype html><html lang="en"><head><meta charset="UTF-8">${head}<meta name="viewport" content="width=device-width, initial-scale=1.0"><link rel="stylesheet" href="index.css"><title>Intelli</title></head><body><div id="root"></div><script type="module" nonce="${nonce}" src="index.js"></script></body></html>`;
+    return `<!doctype html><html lang="en"><head><meta charset="UTF-8">${head}<meta name="viewport" content="width=device-width, initial-scale=1.0"><link rel="stylesheet" href="index.css"><title>AntiTox Code</title></head><body><div id="root"></div><script type="module" nonce="${nonce}" src="index.js"></script></body></html>`;
   }
 }
 
@@ -104,7 +104,7 @@ function connectWebview(
 }
 
 function openChatPanel(context: vscode.ExtensionContext, conversationId: string | null) {
-  const panel = vscode.window.createWebviewPanel('intelli.chatPanel', conversationId ? 'Intelli Chat' : 'New Chat', vscode.ViewColumn.Beside, {
+  const panel = vscode.window.createWebviewPanel('intelli.chatPanel', conversationId ? 'AntiTox Code Chat' : 'New Chat', vscode.ViewColumn.Beside, {
     enableScripts: true,
     localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'dist'), vscode.Uri.joinPath(context.extensionUri, 'media')],
   });
@@ -165,7 +165,7 @@ function selectionChip(ctx: EditorContextView): ChatAttachment | null {
 }
 
 export function activate(context: vscode.ExtensionContext) {
-  const output = vscode.window.createOutputChannel('Intelli');
+  const output = vscode.window.createOutputChannel('AntiTox Code');
   const log = (line: string) => output.appendLine(`${new Date().toISOString().slice(11, 19)} ${line}`);
   const cfg = () => vscode.workspace.getConfiguration('intelli');
   const folders = () => vscode.workspace.workspaceFolders ?? [];
@@ -305,7 +305,7 @@ export function activate(context: vscode.ExtensionContext) {
       if (
         !firstChoice &&
         (await vscode.window.showWarningMessage(
-          'Restart the Intelli bridge to apply the agents? Running chats stop in every VS Code window.',
+          'Restart the AntiTox Code bridge to apply the agents? Running chats stop in every VS Code window.',
           { modal: true },
           'Restart bridge',
         )) !== 'Restart bridge'
@@ -384,7 +384,7 @@ export function activate(context: vscode.ExtensionContext) {
       }
     },
     runInTerminal: (command, cwd) => {
-      if (!terminal || terminal.exitStatus !== undefined) terminal = vscode.window.createTerminal({ name: 'Intelli', cwd: cwd || homeDir() });
+      if (!terminal || terminal.exitStatus !== undefined) terminal = vscode.window.createTerminal({ name: 'AntiTox Code', cwd: cwd || homeDir() });
       terminal.show(true);
       terminal.sendText(command, false);
     },
@@ -443,7 +443,7 @@ export function activate(context: vscode.ExtensionContext) {
       }
       if (!crewItem) {
         crewItem = vscode.window.createStatusBarItem('intelli.crew', vscode.StatusBarAlignment.Right, 90);
-        crewItem.name = 'Intelli Crew';
+        crewItem.name = 'AntiTox Code Crew';
         crewItem.command = 'intelli.crew.open';
         context.subscriptions.push(crewItem);
       }

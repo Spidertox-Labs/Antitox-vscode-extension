@@ -1,16 +1,18 @@
-# Intelli for VS Code
+# AntiTox Code for VS Code
 
-**One chat for all your coding agents.** Intelli puts **Antigravity (agy)**, **Claude Code**, **Codex** and
+*(Formerly Intelli for VS Code)*
+
+**One chat for all your coding agents.** AntiTox Code puts **Antigravity (agy)**, **Claude Code**, **Codex** and
 **OpenCode** in one sidebar inside VS Code. They share one chat UI, one chat list and one settings screen. You can
 use them one at a time or all at once.
 
-It is the VS Code version of the [Intelli Android app](https://github.com/spidertox/Intelli), with the same look,
+It is the VS Code version of the [AntiTox Code Android app](https://github.com/spidertox/AntiTox-Code) *(formerly Intelli AI)*, with the same look,
 animations and features, adapted to the editor. With **Connect phone**, the app on your phone can use the agents
 running here (the same chats on both), and the [Intelli Browser Bridge](https://github.com/spidertox/Intelli-browser-extension) Chrome extension lets agents use your
 real browser.
 
-**Install:** [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=spidertox.intelli-vscode-extension) · [Open VSX](https://open-vsx.org/extension/spidertox/intelli-vscode-extension) (for VSCodium, Cursor, Windsurf and other VS Code
-based editors). Or search **Intelli** in the Extensions view.
+**Website:** <https://antitox-code.pages.dev/> · **Install:** [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=spidertox.intelli-vscode-extension) · [Open VSX](https://open-vsx.org/extension/spidertox/intelli-vscode-extension) (for VSCodium, Cursor, Windsurf and other VS Code
+based editors). Or search **AntiTox Code** / **Intelli** in the Extensions view.
 
 ![Intelli next to the editor: a chat about the open file, with the file attached as a chip](media/screenshots/vscode-chat.png)
 
@@ -143,7 +145,7 @@ There is no voice on the desktop; everything else works like the app.
   without it. The VSIX ships a copy; its source is the [Intelli Browser Bridge](https://github.com/spidertox/Intelli-browser-extension) repository.
 
 ### Connect phone: use these agents from your phone
-- **What the phone gets:** the [Intelli Android app](https://github.com/spidertox/Intelli) shows the same chats as this sidebar, live, with every
+- **What the phone gets:** the [AntiTox Code Android app](https://github.com/spidertox/AntiTox-Code) shows the same chats as this sidebar, live, with every
   agent, its subagents, images and files. A chat started on one side continues on the other.
 - **Files both ways:** the app's Files screen gets a *This phone* tab next to this PC's files, to copy and move files
   and folders between them.
@@ -165,7 +167,7 @@ There is no voice on the desktop; everything else works like the app.
     and restarts the bridge with a new token, ending a connection it has open.
   - On Windows, for an administrator account, adding the key asks for one admin (UAC) prompt: the key goes in
     `C:\ProgramData\ssh\administrators_authorized_keys`, as Windows' SSH server requires.
-- The protocol: [docs/connect-to-pc-protocol.md](https://github.com/spidertox/Intelli/blob/main/docs/connect-to-pc-protocol.md) in the app's
+- The protocol: [docs/connect-to-pc-protocol.md](https://github.com/spidertox/AntiTox-Code/blob/main/docs/connect-to-pc-protocol.md) in the app's
   repository.
 
 ### Custom plugins
@@ -194,13 +196,13 @@ switch windows.
 
 | Command | Default key |
 |---|---|
-| Intelli: New Chat | `Ctrl+Alt+N` / `Cmd+Alt+N` (chat focused) |
-| Intelli: Focus Chat Input | `Ctrl+Alt+G` / `Cmd+Alt+G` |
-| Intelli: Add Selection to Intelli Chat | `Ctrl+Alt+K` / `Cmd+Alt+K` (editor focused) |
-| Intelli: Add to Intelli Chat | explorer / editor / tab context menu |
-| Intelli: Open This Chat in an Editor Tab | |
-| Intelli: Restart Bridge | |
-| Intelli: Show Logs | |
+| AntiTox Code: New Chat | `Ctrl+Alt+N` / `Cmd+Alt+N` (chat focused) |
+| AntiTox Code: Focus Chat Input | `Ctrl+Alt+G` / `Cmd+Alt+G` |
+| AntiTox Code: Add Selection to AntiTox Code Chat | `Ctrl+Alt+K` / `Cmd+Alt+K` (editor focused) |
+| AntiTox Code: Add to AntiTox Code Chat | explorer / editor / tab context menu |
+| AntiTox Code: Open This Chat in an Editor Tab | |
+| AntiTox Code: Restart Bridge | |
+| AntiTox Code: Show Logs | |
 
 ## VS Code settings
 
@@ -253,7 +255,7 @@ on Windows it uses a named pipe and the registry, and has not been tested on a W
 
 - **An agent shows as unavailable:** open *Settings → that agent → Account & CLI*. It shows whether the CLI was
   found, its version and sign-in state, and offers Install / Sign in.
-- **Nothing loads:** run **Intelli: Show Logs**, then **Intelli: Restart Bridge**.
+- **Nothing loads:** run **AntiTox Code: Show Logs**, then **AntiTox Code: Restart Bridge**.
 - **A port is taken:** change `intelli.bridgePort`, `intelli.hubPort` or `intelli.mcpPort`, then restart the bridge.
 
 ## Related projects
@@ -262,14 +264,15 @@ Intelli comes in three parts that link to each other:
 
 | Project | What it is | Repository |
 |---|---|---|
-| **Intelli** (Android app) | The coding agents, a Linux terminal, an editor and a browser on your phone. With **Connect to PC** it also uses the agents of a PC that runs Intelli for VS Code. | [spidertox/Intelli](https://github.com/spidertox/Intelli) |
-| **Intelli for VS Code** | The same agents and chat in a VS Code sidebar. Its **Connect phone** lets the app on your phone use them. | [spidertox/Intelli-vscode-extension](https://github.com/spidertox/Intelli-vscode-extension) · install: [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=spidertox.intelli-vscode-extension), [Open VSX](https://open-vsx.org/extension/spidertox/intelli-vscode-extension) |
-| **Intelli Browser Bridge** (Chrome extension) | Lets agents in Intelli for VS Code use your real Chrome. Not needed by the Android app, which has its own browser. | [spidertox/Intelli-browser-extension](https://github.com/spidertox/Intelli-browser-extension) · install: [Chrome Web Store](https://chromewebstore.google.com/detail/intelli-browser-bridge/kbdjcdlfeoijcchepbldpldeaeijgibi) (or *Load unpacked* from Intelli for VS Code) |
+| **AntiTox Code** (Android app) | The coding agents, a Linux terminal, an editor and a browser on your phone. With **Connect to PC** it also uses the agents of a PC that runs AntiTox Code for VS Code. | [spidertox/AntiTox-Code](https://github.com/spidertox/AntiTox-Code) |
+| **AntiTox Code for VS Code** | The same agents and chat in a VS Code sidebar. Its **Connect phone** lets the app on your phone use them. | [spidertox/AntiTox-Code-vscode-extension](https://github.com/spidertox/AntiTox-Code-vscode-extension) · install: [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=spidertox.intelli-vscode-extension), [Open VSX](https://open-vsx.org/extension/spidertox/intelli-vscode-extension) |
+| **Intelli Browser Bridge** (Chrome extension) | Lets agents in AntiTox Code for VS Code use your real Chrome. Not needed by the Android app, which has its own browser. | [spidertox/Intelli-browser-extension](https://github.com/spidertox/Intelli-browser-extension) · install: [Chrome Web Store](https://chromewebstore.google.com/detail/intelli-browser-bridge/kbdjcdlfeoijcchepbldpldeaeijgibi) (or *Load unpacked* from AntiTox Code for VS Code) |
 
 ## Links
 
-- Intelli Android app: <https://github.com/spidertox/Intelli>
-- This extension's source and issues: <https://github.com/spidertox/Intelli-vscode-extension>
+- AntiTox Code website: <https://antitox-code.pages.dev/>
+- AntiTox Code Android app: <https://github.com/spidertox/AntiTox-Code>
+- This extension's source and issues: <https://github.com/spidertox/AntiTox-Code-vscode-extension>
 - Install: [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=spidertox.intelli-vscode-extension) · [Open VSX](https://open-vsx.org/extension/spidertox/intelli-vscode-extension)
 - Intelli Browser Bridge (Chrome extension): <https://github.com/spidertox/Intelli-browser-extension>
 - For reviewers and contributors:

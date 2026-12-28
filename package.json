@@ -1,7 +1,7 @@
 {
   "name": "intelli-vscode-extension",
-  "displayName": "Intelli VSCode Extension",
-  "description": "One chat UI for Antigravity (agy), Claude Code, Codex and OpenCode \u2014 the Intelli app (VS Code port of the Intelli Android app: https://github.com/spidertox/Intelli), inside VS Code.",
+  "displayName": "AntiTox Code for VS Code",
+  "description": "One chat UI for Antigravity (agy), Claude Code, Codex and OpenCode \u2014 AntiTox Code (formerly Intelli) inside VS Code (https://github.com/spidertox/AntiTox-Code).",
   "publisher": "spidertox",
   "version": "0.2.1",
   "license": "GPL-3.0",
@@ -26,7 +26,10 @@
     "antigravity",
     "agy",
     "gemini",
-    "mcp"
+    "mcp",
+    "antitox",
+    "antitox-code",
+    "anti code"
   ],
   "extensionKind": [
     "workspace"
@@ -42,7 +45,7 @@
       "activitybar": [
         {
           "id": "intelli",
-          "title": "Intelli",
+          "title": "AntiTox Code",
           "icon": "media/icon.svg"
         }
       ]
@@ -52,7 +55,7 @@
         {
           "type": "webview",
           "id": "intelli.chat",
-          "name": "Intelli"
+          "name": "AntiTox Code"
         }
       ]
     },
@@ -60,39 +63,39 @@
       {
         "command": "intelli.newChat",
         "title": "New Chat",
-        "category": "Intelli",
+        "category": "AntiTox Code",
         "icon": "$(add)"
       },
       {
         "command": "intelli.openInEditor",
         "title": "Open This Chat in an Editor Tab",
-        "category": "Intelli",
+        "category": "AntiTox Code",
         "icon": "$(link-external)"
       },
       {
         "command": "intelli.focus",
         "title": "Focus Chat Input",
-        "category": "Intelli"
+        "category": "AntiTox Code"
       },
       {
         "command": "intelli.addSelection",
-        "title": "Add Selection to Intelli Chat",
-        "category": "Intelli"
+        "title": "Add Selection to AntiTox Code Chat",
+        "category": "AntiTox Code"
       },
       {
         "command": "intelli.addFile",
-        "title": "Add to Intelli Chat",
-        "category": "Intelli"
+        "title": "Add to AntiTox Code Chat",
+        "category": "AntiTox Code"
       },
       {
         "command": "intelli.restartBridge",
         "title": "Restart Bridge",
-        "category": "Intelli"
+        "category": "AntiTox Code"
       },
       {
         "command": "intelli.showLogs",
         "title": "Show Logs",
-        "category": "Intelli"
+        "category": "AntiTox Code"
       }
     ],
     "menus": {
@@ -142,12 +145,12 @@
       ]
     },
     "configuration": {
-      "title": "Intelli",
+      "title": "AntiTox Code",
       "properties": {
         "intelli.bridgePort": {
           "type": "number",
           "default": 1244,
-          "description": "Port of the Intelli bridge (127.0.0.1)."
+          "description": "Port of the AntiTox Code bridge (127.0.0.1)."
         },
         "intelli.hubPort": {
           "type": "number",
@@ -168,7 +171,7 @@
         "intelli.mcpPort": {
           "type": "number",
           "default": 1246,
-          "description": "Port of Intelli's built-in MCP servers (notes, theme, Jarvis, browser\u2026) on 127.0.0.1."
+          "description": "Port of AntiTox Code's built-in MCP servers (notes, theme, Jarvis, browser\u2026) on 127.0.0.1."
         }
       }
     },
@@ -223,12 +226,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/spidertox/Intelli-vscode-extension.git"
+    "url": "https://github.com/spidertox/AntiTox-Code-vscode-extension.git"
   },
   "bugs": {
-    "url": "https://github.com/spidertox/Intelli-vscode-extension/issues"
+    "url": "https://github.com/spidertox/AntiTox-Code-vscode-extension/issues"
   },
-  "homepage": "https://github.com/spidertox/Intelli-vscode-extension#readme",
+  "homepage": "https://antitox-code.pages.dev/",
   "devDependencies": {
     "@vscode/vsce": "^3.2.1",
     "@material-design-icons/svg": "^0.14.15",
