@@ -34,7 +34,7 @@ jobs:
       - name: Checkout Intelli Browser Bridge (Bundled Chrome Extension)
         uses: actions/checkout@v6
         with:
-          repository: spidertox/Intelli-browser-extension
+          repository: spidertox/Antitox-browser-extension
           path: intelli-chrome-extension
 
       - name: Set up Node.js
