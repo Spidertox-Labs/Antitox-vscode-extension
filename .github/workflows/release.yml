@@ -71,7 +71,7 @@ jobs:
           INTELLI_CHROME_EXTENSION: ${{ github.workspace }}/intelli-chrome-extension
         run: |
           npm run package:all
-          npx --yes @vscode/vsce package --out "intelli-vscode-extension-${{ steps.version.outputs.version }}-universal.vsix"
+          npx --yes @vscode/vsce package --out "antitox-vscode-extension-${{ steps.version.outputs.version }}-universal.vsix"
           node scripts/package-web.mjs all
           mkdir -p release_output
           mv ./*.vsix release_output/
@@ -82,7 +82,7 @@ jobs:
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: intelli-vscode-extension-v${{ steps.version.outputs.version }}
+          name: antitox-vscode-extension-v${{ steps.version.outputs.version }}
           path: intelli-vscode-extension/release_output/*
           if-no-files-found: error
 
@@ -98,8 +98,8 @@ jobs:
             - Version: v${{ steps.version.outputs.version }}
             - Built from commit: ${{ github.sha }}
             - Per-platform VSIX: `linux-x64`, `linux-arm64`, `darwin-x64`, `darwin-arm64`, `win32-x64`
-            - Universal VSIX: `intelli-vscode-extension-${{ steps.version.outputs.version }}-universal.vsix`
-            - Standalone browser web bundles: `intelli-web-<platform>.tar.gz` / `.zip`
+            - Universal VSIX: `antitox-vscode-extension-${{ steps.version.outputs.version }}-universal.vsix`
+            - Standalone browser web bundles: `antitox-web-<platform>.tar.gz` / `.zip`
             - Checksums attached in `checksums-sha256.txt`
           files: intelli-vscode-extension/release_output/*
         env:

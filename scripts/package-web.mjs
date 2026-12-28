@@ -51,7 +51,7 @@ for (const target of targets) {
     console.error(`Missing bin/${bin}: run "npm run build:bridge" first.`);
     process.exit(1);
   }
-  const name = `intelli-web-${target}`;
+  const name = `antitox-web-${target}`;
   const stage = path.join(outDir, name);
   fs.rmSync(stage, { recursive: true, force: true });
   const copy = (from, to = from) => fs.cpSync(path.join(root, from), path.join(stage, to), { recursive: true, filter: noMaps });

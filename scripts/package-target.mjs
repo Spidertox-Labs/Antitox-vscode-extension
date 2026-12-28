@@ -17,6 +17,7 @@ if (!valid.includes(target)) {
 }
 
 const root = path.resolve(process.cwd());
+const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 const binDir = path.join(root, 'bin');
 const tmpDir = path.join(root, '.bin-stash', String(Date.now()));
 fs.mkdirSync(tmpDir, { recursive: true });
@@ -64,8 +65,9 @@ if (copiedBridge) {
 
 let ok = true;
 try {
-  console.log(`==> packaging target: ${target} (only bin/${wanted} included)`);
-  execSync(`npx --yes @vscode/vsce package --target ${target} --out .`, {
+  const outName = `antitox-vscode-extension-${target}-${version}.vsix`;
+  console.log(`==> packaging target: ${target} -> ${outName} (only bin/${wanted} included)`);
+  execSync(`npx --yes @vscode/vsce package --target ${target} --out ${outName}`, {
     stdio: 'inherit',
     cwd: root,
   });

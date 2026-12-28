@@ -8,7 +8,7 @@
 # Needs Node.js 20 or newer. Linux and macOS (x64 / arm64); Windows: install-web.ps1.
 # Settings: INTELLI_WEB_HOME (default ~/.intelli-web), INTELLI_WEB_BIN (default ~/.local/bin),
 #           INTELLI_WEB_VERSION (a release tag such as v0.3.1; default: the latest release),
-#           INTELLI_WEB_TARBALL (install this intelli-web-<os>-<arch>.tar.gz instead of downloading one).
+#           INTELLI_WEB_TARBALL (install this antitox-web-<os>-<arch>.tar.gz instead of downloading one).
 set -eu
 
 REPO="${INTELLI_WEB_REPO:-spidertox/Antitox-vscode-extension}"
@@ -84,12 +84,12 @@ else
     say "Intelli web $INSTALLED is already the newest version. (--force installs it again)"
     exit 0
   fi
-  URL="https://github.com/$REPO/releases/download/$TAG/intelli-web-$TARGET.tar.gz"
+  URL="https://github.com/$REPO/releases/download/$TAG/antitox-web-$TARGET.tar.gz"
   say "Downloading Intelli web ${TAG#v} ($TARGET)"
   download "$URL" "$TMP/app.tar.gz" || fail "download failed: $URL"
   # the SHA-256 the release lists
   SUMS=$(get "https://github.com/$REPO/releases/download/$TAG/SHA256SUMS.txt" 2>/dev/null || true)
-  WANT_SHA=$(printf '%s\n' "$SUMS" | awk -v f="intelli-web-$TARGET.tar.gz" '$2 == f || $2 == "*" f { print $1; exit }')
+  WANT_SHA=$(printf '%s\n' "$SUMS" | awk -v f="antitox-web-$TARGET.tar.gz" '$2 == f || $2 == "*" f { print $1; exit }')
   if [ -n "$WANT_SHA" ]; then
     GOT_SHA=""
     if command -v sha256sum >/dev/null 2>&1; then GOT_SHA=$(sha256sum "$TMP/app.tar.gz" | awk '{ print $1 }')
@@ -101,14 +101,14 @@ else
 fi
 mkdir -p "$TMP/x"
 tar -xzf "$TMP/app.tar.gz" -C "$TMP/x" || fail "the download is damaged; try again."
-[ -f "$TMP/x/intelli-web-$TARGET/dist/web-server.js" ] || fail "this package is not Intelli web for $TARGET."
-NEW_VERSION=$(node -p "require(process.argv[1]).version" "$TMP/x/intelli-web-$TARGET/package.json" 2>/dev/null || echo "?")
+[ -f "$TMP/x/antitox-web-$TARGET/dist/web-server.js" ] || fail "this package is not AntiTox Code web for $TARGET."
+NEW_VERSION=$(node -p "require(process.argv[1]).version" "$TMP/x/antitox-web-$TARGET/package.json" 2>/dev/null || echo "?")
 if [ -n "$INSTALLED" ]; then say "Updating Intelli web $INSTALLED -> $NEW_VERSION"; else say "Installing Intelli web $NEW_VERSION"; fi
 
 # ---- put it in place (the old version is replaced only once the new one is unpacked)
 mkdir -p "$APP_HOME"
 rm -rf "$APP_HOME/app.new" "$APP_HOME/app.old"
-mv "$TMP/x/intelli-web-$TARGET" "$APP_HOME/app.new"
+mv "$TMP/x/antitox-web-$TARGET" "$APP_HOME/app.new"
 [ -d "$APP_HOME/app" ] && mv "$APP_HOME/app" "$APP_HOME/app.old"
 mv "$APP_HOME/app.new" "$APP_HOME/app"
 rm -rf "$APP_HOME/app.old"

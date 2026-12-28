@@ -25,7 +25,7 @@ export function packageTarget(): string | null {
 }
 
 export function packageFile(target: string): string {
-  return `intelli-web-${target}.${target.startsWith('win32') ? 'zip' : 'tar.gz'}`;
+  return `antitox-web-${target}.${target.startsWith('win32') ? 'zip' : 'tar.gz'}`;
 }
 
 /** -1 / 0 / 1 for a < b / a = b / a > b ("0.3.10" > "0.3.9"; "0.4.0-beta.1" < "0.4.0"). */
@@ -154,7 +154,7 @@ export class Updater {
       fs.mkdirSync(out);
       // tar unpacks both (Windows 10 and later ship a tar that reads zip files)
       await run('tar', ['-xf', file, '-C', out]);
-      const dir = path.join(out, `intelli-web-${target}`);
+      const dir = path.join(out, `antitox-web-${target}`);
       const pkgVersion = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version;
       if (!fs.existsSync(path.join(dir, 'dist', 'web-server.js')) || pkgVersion !== version) throw new Error(`${name} is not Intelli web ${version}`);
       fs.rmSync(this.next, { recursive: true, force: true });

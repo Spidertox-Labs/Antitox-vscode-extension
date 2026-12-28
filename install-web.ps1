@@ -6,7 +6,7 @@
 # start the next time it starts (intelli --auto-update off turns that off).
 # Needs Node.js 20 or newer. Windows 10 / 11 (x64; ARM runs the x64 build).
 # Settings: INTELLI_WEB_HOME (default %USERPROFILE%\.intelli-web), INTELLI_WEB_VERSION (a release tag such as v0.3.1),
-#           INTELLI_WEB_TARBALL (install this intelli-web-win32-x64.zip instead of downloading one).
+#           INTELLI_WEB_TARBALL (install this antitox-web-win32-x64.zip instead of downloading one).
 
 function Install-IntelliWeb {
   $ErrorActionPreference = 'Stop'
@@ -20,7 +20,7 @@ function Install-IntelliWeb {
   $BinDir = Join-Path $AppHome 'bin'
   $Want = if ($env:INTELLI_WEB_VERSION) { $env:INTELLI_WEB_VERSION } else { 'latest' }
   $Target = 'win32-x64'
-  $Package = "intelli-web-$Target.zip"
+  $Package = "antitox-web-$Target.zip"
   $Headers = @{ 'User-Agent' = 'intelli-web' }
 
   function Fail([string]$Message) {
@@ -81,7 +81,7 @@ function Install-IntelliWeb {
 
     $x = Join-Path $tmp 'x'
     try { Expand-Archive -Path $zip -DestinationPath $x -Force } catch { Fail 'the download is damaged; try again.'; return }
-    $unpacked = Join-Path $x "intelli-web-$Target"
+    $unpacked = Join-Path $x "antitox-web-$Target"
     if (-not (Test-Path (Join-Path $unpacked 'dist\web-server.js'))) { Fail "this package is not Intelli web for $Target."; return }
     $newVersion = (Get-Content (Join-Path $unpacked 'package.json') -Raw | ConvertFrom-Json).version
     if ($installed) { Write-Host "Updating Intelli web $installed -> $newVersion" } else { Write-Host "Installing Intelli web $newVersion" }
