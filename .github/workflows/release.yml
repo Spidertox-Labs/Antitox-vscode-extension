@@ -72,8 +72,13 @@ jobs:
         env:
           INTELLI_CHROME_EXTENSION: ${{ github.workspace }}/intelli-chrome-extension
         run: |
+          # VS Code Marketplace blocks non-whitelisted SVGs in README.md; keep downloads.svg on GitHub only.
+          cp README.md "${RUNNER_TEMP}/README.md.bak"
+          trap 'mv -f "${RUNNER_TEMP}/README.md.bak" README.md 2>/dev/null || true' EXIT
+          sed -i '/docs\/readme\/downloads\.svg/d' README.md
           npm run package:all
           npx --yes @vscode/vsce package --out "antitox-vscode-extension-${{ steps.version.outputs.version }}-universal.vsix"
+          mv -f "${RUNNER_TEMP}/README.md.bak" README.md
           node scripts/package-web.mjs all
           mkdir -p release_output
           mv ./*.vsix release_output/
