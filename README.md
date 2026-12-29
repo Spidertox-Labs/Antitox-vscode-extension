@@ -100,3 +100,5 @@ More details: [docs/guide/browser.md](docs/guide/browser.md).
 ## Privacy & License
 
 Everything runs locally on your machine with zero telemetry. Licensed under [GNU GPL-3.0](LICENSE).
+
+**Community:** [Discuss on Hacker News (Show HN)](https://news.ycombinator.com/item?id=51098777) · [Discord](https://discord.gg/TvtxRqtPv) · [Telegram](https://t.me/spidertoxlabs)
