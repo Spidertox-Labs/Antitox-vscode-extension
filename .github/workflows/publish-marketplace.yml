@@ -1,0 +1,73 @@
+name: Publish to VS Code Marketplace
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'GitHub release tag to publish (leave empty for latest)'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: marketplace-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Resolve release tag
+        id: rel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq '.tagName')"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Publishing release: ${TAG}"
+
+      - name: Download platform VSIX files & checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.rel.outputs.tag }}
+        run: |
+          mkdir -p vsix
+          gh release download "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --dir vsix \
+            --pattern 'antitox-vscode-extension-linux-x64-*.vsix' \
+            --pattern 'antitox-vscode-extension-linux-arm64-*.vsix' \
+            --pattern 'antitox-vscode-extension-darwin-x64-*.vsix' \
+            --pattern 'antitox-vscode-extension-darwin-arm64-*.vsix' \
+            --pattern 'antitox-vscode-extension-win32-x64-*.vsix' \
+            --pattern 'checksums-sha256.txt'
+          cd vsix
+          grep -E 'vsix$' checksums-sha256.txt | grep -v universal | sha256sum -c -
+          ls -lh *.vsix
+
+      - name: Publish all 5 platform VSIXs via Trusted Publishing (OIDC)
+        run: |
+          npx --yes @vscode/vsce@latest --version
+          COUNT=0
+          for f in vsix/*.vsix; do
+            echo "::group::Publishing ${f}"
+            npx --yes @vscode/vsce@latest publish --oidc --skip-duplicate --packagePath "$f"
+            COUNT=$((COUNT + 1))
+            echo "::endgroup::"
+          done
+          echo "Published ${COUNT} platform VSIX package(s)."
