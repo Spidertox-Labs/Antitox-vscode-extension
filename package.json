@@ -3,7 +3,7 @@
   "displayName": "AntiTox Code — VS Code",
   "description": "One chat UI for Antigravity (agy), Claude Code, Codex and OpenCode \u2014 AntiTox Code (formerly Intelli) inside VS Code and the browser (https://github.com/Spidertox-Labs/Antitox-Code).",
   "publisher": "spidertox",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "license": "GPL-3.0",
   "private": true,
   "engines": {
