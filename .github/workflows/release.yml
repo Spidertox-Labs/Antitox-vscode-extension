@@ -95,7 +95,7 @@ jobs:
           tag_name: ${{ steps.version.outputs.tag }}
           name: AntiTox Code for VS Code v${{ steps.version.outputs.version }}
           body: |
-            AntiTox Code for VS Code (formerly Intelli, `spidertox.intelli-vscode-extension`) multi-platform `.vsix` & standalone browser web bundles (with bundled Go bridge & `Antitox Browser Bridge` Chrome extension).
+            AntiTox Code for VS Code (formerly Intelli, `spidertox.antitox-vscode-extension`) multi-platform `.vsix` & standalone browser web bundles (with bundled Go bridge & `Antitox Browser Bridge` Chrome extension).
 
             - Version: v${{ steps.version.outputs.version }}
             - Built from commit: ${{ github.sha }}

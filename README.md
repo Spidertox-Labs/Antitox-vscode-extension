@@ -14,11 +14,11 @@
 
 <br>
 
-[Website](https://antitox-code.pages.dev/) · [Marketplace](https://marketplace.visualstudio.com/items?itemName=spidertox.intelli-vscode-extension) · [Install](#install) · [Features](docs/guide/features.md) · [Browser version](docs/guide/browser.md) · [Reference](docs/guide/reference.md) · [Privacy](docs/guide/privacy.md) · [Android app](https://github.com/Spidertox-Labs/Antitox-Code)
+[Website](https://antitox-code.pages.dev/) · [Marketplace](https://marketplace.visualstudio.com/items?itemName=spidertox.antitox-vscode-extension) · [Install](#install) · [Features](docs/guide/features.md) · [Browser version](docs/guide/browser.md) · [Reference](docs/guide/reference.md) · [Privacy](docs/guide/privacy.md) · [Android app](https://github.com/Spidertox-Labs/Antitox-Code)
 
 <br>
 
-[![VS Code Marketplace](https://img.shields.io/badge/VS%20Code-Marketplace-007ACC?style=for-the-badge)](https://marketplace.visualstudio.com/items?itemName=spidertox.intelli-vscode-extension)
+[![VS Code Marketplace](https://img.shields.io/badge/VS%20Code-Marketplace-007ACC?style=for-the-badge)](https://marketplace.visualstudio.com/items?itemName=spidertox.antitox-vscode-extension)
 [![Download VSIX & Web](https://img.shields.io/badge/Download-VSIX%20%26%20Web-B6FF3B?style=for-the-badge&logo=github&logoColor=black)](https://github.com/Spidertox-Labs/Antitox-vscode-extension/releases/latest)
 [![Website](https://img.shields.io/badge/Antitox%20Code-Website-7C3AED?style=for-the-badge&logo=googlechrome&logoColor=white)](https://antitox-code.pages.dev/)
 [![Android App](https://img.shields.io/badge/Android%20App-Antitox%20Code-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Spidertox-Labs/Antitox-Code)
@@ -48,13 +48,13 @@
 
 ### In VS Code
 
-Install directly from the **[VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=spidertox.intelli-vscode-extension)**, search **AntiTox Code** *(or **Intelli**)* in the Extensions view, or run:
+Install directly from the **[VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=spidertox.antitox-vscode-extension)**, search **AntiTox Code** *(or **Intelli**)* in the Extensions view, or run:
 
 ```sh
-code --install-extension spidertox.intelli-vscode-extension
+code --install-extension spidertox.antitox-vscode-extension
 ```
 
-For VSCodium, Cursor or Windsurf, grab the `.vsix` from [GitHub Releases](https://github.com/Spidertox-Labs/Antitox-vscode-extension/releases/latest) or check [Open VSX](https://open-vsx.org/extension/spidertox/intelli-vscode-extension).
+For VSCodium, Cursor or Windsurf, grab the `.vsix` from [GitHub Releases](https://github.com/Spidertox-Labs/Antitox-vscode-extension/releases/latest) or check [Open VSX](https://open-vsx.org/extension/spidertox/antitox-vscode-extension).
 
 ### Standalone in a Browser (No VS Code Needed)
 

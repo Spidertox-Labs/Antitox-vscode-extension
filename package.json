@@ -1,5 +1,5 @@
 {
-  "name": "intelli-vscode-extension",
+  "name": "antitox-vscode-extension",
   "displayName": "AntiTox Code for VS Code",
   "description": "One chat UI for Antigravity (agy), Claude Code, Codex and OpenCode \u2014 AntiTox Code (formerly Intelli) inside VS Code and the browser (https://github.com/Spidertox-Labs/Antitox-Code).",
   "publisher": "spidertox",
