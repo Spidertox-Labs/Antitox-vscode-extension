@@ -91,6 +91,8 @@ More details: [docs/guide/browser.md](docs/guide/browser.md).
 | --- | --- |
 | **AntiTox Code (Android App)** | [Spidertox-Labs/Antitox-Code](https://github.com/Spidertox-Labs/Antitox-Code) |
 | **AntiTox Code Website** | [https://antitox-code.pages.dev/](https://antitox-code.pages.dev/) |
+| **SpiderTox Labs** | [spidertox-labs.pages.dev](https://spidertox-labs.pages.dev) · [Wiki](https://spidertox-labs.pages.dev/wiki) · [Linktree](https://linktr.ee/spidertox) |
+| **SOCA (Computer-Use Agent)** | [spidertox/SOCA](https://github.com/spidertox/SOCA) |
 | **Antitox Browser Bridge (Chrome Extension)** | [Spidertox-Labs/Antitox-browser-extension](https://github.com/Spidertox-Labs/Antitox-browser-extension) |
 | **AntiTox Code Plugins** | [Spidertox-Labs/Antitox-Code-plugins](https://github.com/Spidertox-Labs/Antitox-Code-plugins) |
 | **AntiTox Code Pets** | [Spidertox-Labs/Antitox-Code-pets](https://github.com/Spidertox-Labs/Antitox-Code-pets) |
@@ -101,4 +103,5 @@ More details: [docs/guide/browser.md](docs/guide/browser.md).
 
 Everything runs locally on your machine with zero telemetry. Licensed under [GNU GPL-3.0](LICENSE).
 
-**Community:** [Discuss on Hacker News (Show HN)](https://news.ycombinator.com/item?id=51098777) · [Discord](https://discord.gg/TvtxRqtPv) · [Telegram](https://t.me/spidertoxlabs)
+**Community:** [Show HN](https://news.ycombinator.com/item?id=51098777) · [Discord](https://discord.gg/TvtxRqtPv) · [Telegram](https://t.me/spidertoxlabs) · [X](https://x.com/Krishna_slxy) · [Instagram](https://instagram.com/krx.builds) · [Reddit](https://www.reddit.com/user/spidertox) · [Peerlist](https://peerlist.io/spidertox/project/antitox-code) · [HackerNoon](https://hackernoon.com/u/spidertox) · [InfoQ](https://www.infoq.com/profile/KRISHNA-KR.1/) · [AlternativeTo](https://alternativeto.net/user/spidertox/)
+**Articles:** [Medium](https://medium.com/@arya6_57531/antitox-code-ai-coding-agents-on-an-android-phone-by-krishna-0514c45e29c0) · [WordPress](https://spidertoxlabs.wordpress.com/2026/12/30/antitox-code-ai-coding-agents-on-an-android-phone-by-krishna/) · [Substack](https://spidertoxlabs.substack.com/p/antitox-code-ai-coding-agents-on) · [Tumblr](https://www.tumblr.com/spidertoxlabs/837443056942923776/antitox-code-ai-coding-agents-on-an-android) · [Ghost](https://spidertox-labs.ghost.io/antitox-code-ai-coding-agents-on-an-android-phone-by-krishna/)
